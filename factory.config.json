@@ -123,12 +123,12 @@
     "budgetUsdPerRun": 5
   },
   "autonomy": {
-    "$comment": "User decision 2026-12-01: fully autonomous. Green gates + reviewer approve => auto-merge, factory self-changes included. Ask a human only when the router is uncertain or work has failed. highRiskRequiresHuman=false per that decision; OpenHands recommends true (docs/research rule 4) - user may revisit.",
+    "$comment": "User decisions 2026-12-01: fully autonomous - green gates + reviewer approve => auto-merge, factory self-changes included - EXCEPT a reviewer risk of high, which asks a human (OpenHands rule 4, chosen by the user). Ask a human otherwise only when the router is uncertain or work has failed.",
     "autoMerge": true,
     "includeFactoryChanges": true,
     "maxAttempts": 3,
     "askBelowConfidence": 0.55,
-    "highRiskRequiresHuman": false
+    "highRiskRequiresHuman": true
   },
   "execution": {
     "$comment": "User decision 2026-12-01: no LLM credential in GitHub Actions. LLM agents run in scheduled Claude Code cloud sessions (claude -p works there without a key). Actions runs only deterministic jobs: gates, merge decision, analysis, router learning.",
