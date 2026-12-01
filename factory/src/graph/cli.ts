@@ -31,7 +31,7 @@ import { instrument } from '../engines/instrument.ts';
 import { makeRouter, parseDecisions } from '../router/decide.ts';
 import { defaultPolicy, parsePolicy } from '../router/policy.ts';
 import { NEEDS_HUMAN } from '../router/ask.ts';
-import { hasGhToken, getIssueTask, getPrTask, pickNextIssue, addLabel, comment, slug, IN_PROGRESS, type Gh } from './github.ts';
+import { hasGhToken, getIssueTask, getPrTask, pickNextIssue, addLabel, comment, slug, branchFor, IN_PROGRESS, type Gh } from './github.ts';
 import { makeGit, resolveBase, addWorktree, addPrWorktree, prepareWorkspace, mergeBase, diffAgainst, changedPaths, runGates, readInput } from './workspace.ts';
 import { makeActions } from './actions.ts';
 import { evaluateRole } from '../evals/evaluate.ts';
@@ -125,7 +125,8 @@ let cwd = s.root; let branch: string | undefined = params.branch; let base: stri
 if (!resumeEvents) {
   if (flowName === 'change') {
     base = await resolveBase(git, s.root, s.baseBranch);
-    branch = task!.issue ? `factory/${task!.issue}-${slug(task!.title)}` : `factory/${runId}`;
+    const remoteHeads = (await git(['ls-remote', '--heads', 'origin'], s.root)).stdout;
+    branch = branchFor({ issue: task!.issue, title: task!.title }, runId, (name) => remoteHeads.includes(`refs/heads/${name}\n`) || remoteHeads.endsWith(`refs/heads/${name}`));
     cwd = join(s.worktreesDir, runId);
     await addWorktree(git, s.root, cwd, branch, base).catch((e) => fail((e as Error).message, 2));
     await prepareWorkspace(runProcess, cwd, s.workspaceInstall).catch((e) => fail((e as Error).message, 2));
