@@ -38,6 +38,8 @@ export interface OrderStore {
   put(order: Order): void;
   delete(id: string): void;
   byCustomer(customerId: string): Order[];
+  /** Orders matching every given filter field; an omitted field matches all. */
+  list(filter: { customerId?: string; state?: OrderState }): Order[];
 }
 
 export class InMemoryOrderStore implements OrderStore {
@@ -54,5 +56,11 @@ export class InMemoryOrderStore implements OrderStore {
   }
   byCustomer(customerId: string): Order[] {
     return [...this.#orders.values()].filter((o) => o.customerId === customerId).map((o) => structuredClone(o));
+  }
+  list(filter: { customerId?: string; state?: OrderState }): Order[] {
+    return [...this.#orders.values()]
+      .filter((o) => (filter.customerId === undefined || o.customerId === filter.customerId)
+        && (filter.state === undefined || o.state === filter.state))
+      .map((o) => structuredClone(o));
   }
 }
