@@ -113,6 +113,26 @@ test("GET /orders/:id and GET /orders?customerId", async () => {
   assert.equal((await call("GET", "/orders")).status, 400);
 });
 
+test("GET /orders?state filters by state, combines with customerId, and rejects unknown states", async () => {
+  const { call } = setup();
+  const mk = async (c: string, k: string) => (await call("POST", "/orders", { ...body, customerId: c }, key(k))).body as Order;
+  const a = await mk("c-1", "k1");
+  await mk("c-1", "k2");
+  const c = await mk("c-2", "k3");
+  await call("POST", `/orders/${a.id}/cancel`);
+  await call("POST", `/orders/${c.id}/cancel`);
+  const ids = async (q: string) => ((await call("GET", `/orders?${q}`)).body as { orders: Order[] }).orders.map((o) => o.id).sort();
+  assert.deepEqual(await ids("state=cancelled"), [a.id, c.id].sort());
+  assert.deepEqual(await ids("state=cancelled&customerId=c-1"), [a.id]);
+  assert.deepEqual(await ids("state=pending&customerId=c-2"), []);
+  const bad = await call("GET", "/orders?state=bogus");
+  assert.equal(bad.status, 400);
+  const b = bad.body as { error: string; details: { path: string }[] };
+  assert.equal(b.error, "invalid_request");
+  assert.equal(b.details[0]!.path, "state");
+  assert.equal((await call("GET", "/orders?state=bogus&customerId=c-1")).status, 400);
+});
+
 test("customer cancel: pending -> cancelled; twice is fine; after payment it is refused", async () => {
   const { call } = setup();
   const o = (await call("POST", "/orders", body, key("k1"))).body as Order;

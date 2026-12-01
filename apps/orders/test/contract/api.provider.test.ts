@@ -94,6 +94,10 @@ test("api.list-orders and api.get-order", async () => {
   const list = await exchange("api.list-orders", "/orders?customerId=lister");
   assert.equal(list.body.orders.length, 1);
   assert.equal((await exchange("api.list-orders", "/orders")).status, 400);
+  assert.equal((await exchange("api.list-orders", "/orders?state=pending&customerId=lister")).body.orders.length, 1);
+  assert.equal((await exchange("api.list-orders", "/orders?state=shipped&customerId=lister")).body.orders.length, 0);
+  assert.ok((await exchange("api.list-orders", "/orders?state=pending")).body.orders.length >= 1);
+  assert.equal((await exchange("api.list-orders", "/orders?state=bogus")).status, 400);
   assert.equal((await exchange("api.get-order", `/orders/${created.id}`)).status, 200);
   assert.equal((await exchange("api.get-order", "/orders/ord_missing")).status, 404);
 });
