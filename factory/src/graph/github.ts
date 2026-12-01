@@ -76,3 +76,15 @@ export function verdictComment(v: { verdict: string; risk: string; run_id: strin
 }
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'task';
+
+/**
+ * Branch for a change run. A re-run of the same issue must not collide with a
+ * branch an earlier run left on origin (closed PR, or deletion refused), or the
+ * push fails after all the agent work is spent. Pure: `taken` says whether a
+ * name already exists on the remote.
+ */
+export function branchFor(task: { issue?: number; title: string }, runId: string, taken: (name: string) => boolean): string {
+  if (!task.issue) return `factory/${runId}`;
+  const base = `factory/${task.issue}-${slug(task.title)}`;
+  return taken(base) ? `${base}-${runId.slice(-6)}` : base;
+}
