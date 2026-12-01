@@ -22,12 +22,17 @@ function sh(cmd: string, args: string[], cwd: string) {
   return r.stdout.trim();
 }
 
+const INSTALL = `node -e "require('fs').writeFileSync('.installed', '')"`;
+
 function repo(fixture: object, gatesFail = false): string {
   const dir = mkdtempSync(join(tmpdir(), 'sff-e2e-'));
   sh('git', ['init', '-q', '-b', 'main'], dir);
   writeFileSync(join(dir, 'README.md'), 'hello\n');
-  writeFileSync(join(dir, '.gitignore'), '.factory/\n');
-  writeFileSync(join(dir, 'gates.mjs'), `const fail = ${gatesFail};
+  writeFileSync(join(dir, '.gitignore'), '.factory/\n.installed\n');
+  // Like a real checkout, the gates need the workspace installed first (ledger row 6).
+  writeFileSync(join(dir, 'gates.mjs'), `import { existsSync } from 'node:fs';
+if (!existsSync('.installed')) { process.stdout.write(JSON.stringify({ results: [{ name: 'typecheck', exit: 2, summary: 'typescript is not installed (run npm ci)', evidence: [] }] })); process.exit(1); }
+const fail = ${gatesFail};
 process.stdout.write(JSON.stringify({ results: [{ name: 'typecheck', exit: fail ? 1 : 0, summary: fail ? 'TS2322 in a.ts' : 'ok', evidence: [] }] }));
 process.exit(fail ? 1 : 0);\n`);
   writeFileSync(join(dir, 'fixture.json'), JSON.stringify(fixture));
@@ -37,7 +42,7 @@ process.exit(fail ? 1 : 0);\n`);
     autonomy: { autoMerge: true, includeFactoryChanges: true, askBelowConfidence: 0.55, highRiskRequiresHuman: false },
     factory: {
       flowsDir: join(REPO, 'factory', 'flows'), agentsDir: join(REPO, 'factory', 'agents'), evalsDir: join(REPO, 'factory', 'evals'),
-      gatesCommand: `node ${join(dir, 'gates.mjs')}`, fakeFixtures: { change: join(dir, 'fixture.json') },
+      gatesCommand: `node ${join(dir, 'gates.mjs')}`, workspaceInstall: INSTALL, fakeFixtures: { change: join(dir, 'fixture.json') },
     },
   }));
   sh('git', ['add', '-A'], dir);
@@ -118,6 +123,22 @@ test('a missing gates runner is "did not run", which can never auto-merge', () =
   const out = lastJson(cli(dir, ['--task', 'Add a note', '--allow-fake', '--dry-run']).stdout);
   assert.equal(out.outcome, 'ask');
   assert.notEqual(out.decision.choice, 'auto');
+});
+
+test('a workspace that cannot be installed stops the run before any agent spends anything', () => {
+  const dir = repo(fixture());
+  const cfg = JSON.parse(readFileSync(join(dir, 'factory.config.json'), 'utf8'));
+  cfg.factory.workspaceInstall = 'echo "npm ERR! lockfile out of sync" >&2; exit 1';
+  writeFileSync(join(dir, 'factory.config.json'), JSON.stringify(cfg));
+  sh('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'cfg'], dir);
+  const r = cli(dir, ['--task', 'Add a note', '--allow-fake', '--dry-run']);
+  assert.equal(r.status, 2, r.stderr + r.stdout);
+  assert.match(r.stderr, /workspace install .* exited 1/);
+  assert.match(r.stderr, /lockfile out of sync/);
+  const runs = join(dir, '.factory', 'runs');
+  const logs = existsSync(runs) ? readdirSync(runs) : [];
+  const started = logs.flatMap((f) => readFileSync(join(runs, f), 'utf8').trim().split('\n')).filter((l) => l.includes('"node_start"'));
+  assert.deepEqual(started, [], 'no node ran');
 });
 
 test('without a credential and without --allow-fake the CLI refuses with exit 3 and runs nothing', () => {
