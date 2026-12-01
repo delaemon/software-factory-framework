@@ -32,7 +32,7 @@ import { makeRouter, parseDecisions } from '../router/decide.ts';
 import { defaultPolicy, parsePolicy } from '../router/policy.ts';
 import { NEEDS_HUMAN } from '../router/ask.ts';
 import { hasGhToken, getIssueTask, getPrTask, pickNextIssue, addLabel, comment, slug, IN_PROGRESS, type Gh } from './github.ts';
-import { makeGit, resolveBase, addWorktree, addPrWorktree, mergeBase, diffAgainst, changedPaths, runGates, readInput } from './workspace.ts';
+import { makeGit, resolveBase, addWorktree, addPrWorktree, prepareWorkspace, mergeBase, diffAgainst, changedPaths, runGates, readInput } from './workspace.ts';
 import { makeActions } from './actions.ts';
 import { evaluateRole } from '../evals/evaluate.ts';
 import type { Engine } from '../engines/types.ts';
@@ -128,9 +128,13 @@ if (!resumeEvents) {
     branch = task!.issue ? `factory/${task!.issue}-${slug(task!.title)}` : `factory/${runId}`;
     cwd = join(s.worktreesDir, runId);
     await addWorktree(git, s.root, cwd, branch, base).catch((e) => fail((e as Error).message, 2));
+    await prepareWorkspace(runProcess, cwd, s.workspaceInstall).catch((e) => fail((e as Error).message, 2));
   } else if (flowName === 'review' && task!.pr) {
     const dir = join(s.worktreesDir, runId);
-    if (ghToken && await addPrWorktree(git, s.root, dir, task!.pr)) cwd = dir;
+    if (ghToken && await addPrWorktree(git, s.root, dir, task!.pr)) {
+      cwd = dir;
+      await prepareWorkspace(runProcess, cwd, s.workspaceInstall).catch((e) => fail((e as Error).message, 2));
+    }
     const baseRef = (await git(['rev-parse', '--verify', '--quiet', `origin/${s.baseBranch}`], s.root)).code === 0 ? `origin/${s.baseBranch}` : s.baseBranch;
     base = (await mergeBase(git, cwd, baseRef, 'HEAD')) ?? 'HEAD';
   }

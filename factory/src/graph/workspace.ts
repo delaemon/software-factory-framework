@@ -105,3 +105,17 @@ export async function readInput(git: Git, root: string, relPath: string, dataBra
   const r = await git(['show', `origin/${dataBranch}:${relative(root, local)}`], root);
   return r.code === 0 ? r.stdout : null;
 }
+
+/**
+ * A fresh worktree has no node_modules, so every gate in it fails with
+ * "typescript is not installed" and the implementer burns its attempts on a
+ * problem it cannot see or fix. Install before any agent runs; a failure here
+ * stops the run before it spends anything. docs/LEDGER.md row 6.
+ */
+export async function prepareWorkspace(run: ProcRunner, dir: string, command: string): Promise<void> {
+  const r = await run('sh', ['-c', command], { cwd: dir });
+  if (r.code !== 0) {
+    const tail = (r.stderr || r.stdout).trim().split('\n').slice(-5).join('\n');
+    throw new Error(`workspace install (${command}) exited ${r.code} in ${dir}:\n${tail}`);
+  }
+}

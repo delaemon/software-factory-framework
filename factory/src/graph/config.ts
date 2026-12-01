@@ -11,6 +11,7 @@ export interface Settings {
   flowsDir: string; agentsDir: string; runsDir: string; worktreesDir: string;
   decisionsFile: string; policyFile: string; evalsDir: string;
   gatesCommand: string;
+  workspaceInstall: string;
   factoryPaths: string[];
   inputs: Record<string, string>;
   dataBranch: string;
@@ -57,6 +58,7 @@ export function loadSettings(start: string, configPath?: string): Settings {
     policyFile: at(f.policyFile, 'decisions/policy.json'),
     evalsDir: at(f.evalsDir, 'factory/evals'),
     gatesCommand: f.gatesCommand ?? 'node factory/src/gates/cli.ts --json',
+    workspaceInstall: f.workspaceInstall ?? 'npm ci --prefer-offline --no-audit --no-fund',
     factoryPaths: f.factoryPaths ?? ['factory', 'scripts', '.github', 'factory.config.json', 'decisions'],
     inputs: Object.fromEntries(Object.entries(f.inputs ?? {}).map(([k, v]) => [k, v as string])),
     dataBranch: f.dataBranch ?? 'factory-data',
