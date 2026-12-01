@@ -94,6 +94,24 @@ test("api.list-orders and api.get-order", async () => {
   const list = await exchange("api.list-orders", "/orders?customerId=lister");
   assert.equal(list.body.orders.length, 1);
   assert.equal((await exchange("api.list-orders", "/orders")).status, 400);
+
+  // The state query parameter: filters, combines with customerId, unknown value is a contract-shaped 400.
+  const lc = httpContract("api.list-orders");
+  assert.deepEqual(requestProblems(lc, { query: { state: "cancelled" } }), []);
+  assert.deepEqual(requestProblems(lc, { query: { state: "cancelled", customerId: "x" } }), []);
+  assert.notDeepEqual(requestProblems(lc, { query: { state: "bogus" } }), []);
+  assert.notDeepEqual(requestProblems(lc, { query: {} }), []);
+  const doomed = (await exchange("api.create-order", "/orders", { body: order("state-lister"), headers: key() })).body;
+  assert.equal((await exchange("api.cancel-order", `/orders/${doomed.id}/cancel`)).status, 200);
+  const cancelled = await exchange("api.list-orders", "/orders?state=cancelled");
+  assert.ok(cancelled.body.orders.some((o: { id: string }) => o.id === doomed.id));
+  assert.ok(cancelled.body.orders.every((o: { state: string }) => o.state === "cancelled"));
+  const both = await exchange("api.list-orders", "/orders?state=cancelled&customerId=state-lister");
+  assert.deepEqual(both.body.orders.map((o: { id: string }) => o.id), [doomed.id]);
+  assert.equal((await exchange("api.list-orders", "/orders?state=cancelled&customerId=nobody")).body.orders.length, 0);
+  const bad = await exchange("api.list-orders", "/orders?state=bogus");
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error, "invalid_request");
   assert.equal((await exchange("api.get-order", `/orders/${created.id}`)).status, 200);
   assert.equal((await exchange("api.get-order", "/orders/ord_missing")).status, 404);
 });

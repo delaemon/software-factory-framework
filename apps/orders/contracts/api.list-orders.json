@@ -1,6 +1,6 @@
 {
   "name": "api.list-orders", "kind": "http", "service": "api", "method": "GET", "path": "/orders",
-  "request": { "query": { "type": "object", "required": ["customerId"], "properties": { "customerId": { "type": "string", "minLength": 1 } }, "additionalProperties": false } },
+  "request": { "query": { "type": "object", "anyOf": [{ "required": ["customerId"] }, { "required": ["state"] }], "properties": { "customerId": { "type": "string", "minLength": 1 }, "state": { "$ref": "definitions.json#/orderState" } }, "additionalProperties": false } },
   "responses": {
     "200": { "body": { "type": "object", "additionalProperties": false, "required": ["orders"], "properties": { "orders": { "type": "array", "items": { "$ref": "definitions.json#/order" } } } } },
     "400": { "body": { "$ref": "definitions.json#/error" } }

@@ -1,6 +1,6 @@
 /** The API's HTTP surface. Every route here has a contract in contracts/api.*.json. */
 import {
-  IdempotencyLedger, checkIdempotencyKey, fingerprint, validateOrderRequest,
+  IdempotencyLedger, ORDER_STATES, checkIdempotencyKey, fingerprint, isOrderState, validateOrderRequest,
   type Clock, type PricingPolicy,
 } from "../../../packages/core/src/index.ts";
 import { type Res, type Route, json, problem } from "../../../packages/platform/src/http.ts";
@@ -88,8 +88,12 @@ export function apiRoutes(deps: ApiDeps): Route[] {
       pattern: "/orders",
       handle: (req) => {
         const customerId = req.query.get("customerId");
-        if (!customerId) return problem(400, "invalid_request", "customerId query parameter is required");
-        return json(200, { orders: deps.store.byCustomer(customerId) });
+        const state = req.query.get("state");
+        if (state !== null && !isOrderState(state)) {
+          return problem(400, "invalid_request", `state must be one of ${ORDER_STATES.join(", ")}`);
+        }
+        if (!customerId && state === null) return problem(400, "invalid_request", "customerId or state query parameter is required");
+        return json(200, { orders: deps.store.list({ customerId: customerId || undefined, state: state ?? undefined }) });
       },
     },
 

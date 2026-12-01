@@ -77,6 +77,13 @@
         "file": "apps/orders/services/worker/src/worker.ts",
         "find": "  await deps.queue.nack(ctx, d.leaseId);\n  return \"retry\";",
         "replace": "  await deps.queue.ack(ctx, d.leaseId);\n  return \"retry\";"
+      },
+      {
+        "name": "list-orders-ignores-state-filter",
+        "claim": "GET /orders?state=cancelled would return orders in every state and no test would notice",
+        "file": "apps/orders/services/api/src/store.ts",
+        "find": "(filter.state === undefined || o.state === filter.state)",
+        "replace": "true"
       }
     ],
     "$mutants": "Verified by hand (workstream A): each applied alone, `npm test --workspace apps/orders` reported a failing test, reverted. Behaviour only: nothing here edits a constant the tests also read."
