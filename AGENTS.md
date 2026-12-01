@@ -56,7 +56,8 @@ and is never reported as a real result.
 
 - Configured in `factory.config.json` → `autonomy`. Current setting: **fully
   autonomous** — green gates + approving review ⇒ auto-merge, changes to the
-  factory itself included.
+  factory itself included — **except a reviewer risk of `high`, which always asks
+  a human** (`highRiskRequiresHuman`).
 - The **router** asks a human (comment + `needs-human` label) only when its
   confidence is below threshold or work failed `maxAttempts` times / hit the
   budget. Every decision is logged in `decisions/decisions.jsonl`.
