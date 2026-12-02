@@ -14,6 +14,8 @@ test('buildPrompt lists the touched files after the diff only when a scope is gi
   assert.match(p, /## Files in scope\n- a\.ts\n- b\.ts\n/);
   assert.ok(p.indexOf('## Diff under review') < p.indexOf('## Files in scope'));
   assert.doesNotMatch(buildPrompt({ ...base, diff: 'D' }), /Files in scope/);
+  assert.doesNotMatch(buildPrompt({ ...base, diff: 'D', scope: [] }), /Files in scope/, 'an empty scope must not tell the agent to read nothing');
+  assert.doesNotMatch(p, /Read only/, 'the scope is where to start, not a limit: reviewer recall needs callers too');
 });
 
 test('reviewer and QA get the changed paths; other roles do not', async () => {

@@ -31,9 +31,9 @@ export function buildPrompt(p: PromptInput): string {
   }
   for (const [name, body] of Object.entries(p.inputs ?? {})) parts.push(`## Input: ${name}\n${clip(body, 20000)}`);
   if (p.diff !== undefined) parts.push('## Diff under review\n```diff\n' + clip(p.diff || '(empty diff)', 30000) + '\n```');
-  if (p.scope !== undefined) {
-    parts.push('## Files in scope\n' + clip(p.scope.map((f) => `- ${f}`).join('\n') || '(none)', 4000) +
-      '\nRead only these files and their tests; the diff above is the change.');
+  if (p.scope?.length) {
+    parts.push('## Files in scope\n' + clip(p.scope.map((f) => `- ${f}`).join('\n'), 4000) +
+      '\nStart with these files and their tests. Read callers or interfaces outside them when the change could affect them.');
   }
   parts.push(`## Output\nEnd your reply with exactly one fenced \`\`\`json block containing one object matching:\n${p.outputSpec}\n` +
     'A reply without a valid block is treated as an error, not as success.');
