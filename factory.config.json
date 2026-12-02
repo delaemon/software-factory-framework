@@ -172,6 +172,14 @@
         "find": "!(f.headRef ?? '').startsWith('factory/') && ",
         "replace": "",
         "test": "node --test factory/test/router/outcomes.test.ts"
+      },
+      {
+        "name": "native-automerge-armed",
+        "claim": "merge-cli would arm GitHub auto-merge, which merges a later push on an earlier approval",
+        "file": "factory/src/gates/merge-cli.ts",
+        "find": "async function merge(repo: string, pr: PullJson): Promise<string> {\n",
+        "replace": "async function merge(repo: string, pr: PullJson): Promise<string> {\n  if ((await run(\"gh\", [\"pr\", \"merge\", String(pr.number), \"--repo\", repo, \"--auto\", \"--squash\"], process.cwd(), 120_000)).code === 0) return \"auto\";\n",
+        "test": "node --test factory/test/gates/merge-cli.test.ts"
       }
     ],
     "$mutants": "Verified by hand (workstream A): each applied alone, `npm test --workspace apps/orders` reported a failing test, reverted. Behaviour only: nothing here edits a constant the tests also read. Mutants with a `test` run that suite instead of app.test (factory code the app suite never runs); the go-* ones were each applied alone and killed by it."

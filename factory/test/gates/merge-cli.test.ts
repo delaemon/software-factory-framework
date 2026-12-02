@@ -34,7 +34,7 @@ case "$*" in
   *"commits/${HEAD}/check-suites"*) echo '${suites}' ;;
   *"issues/7/events"*) printf '%s\n' ${(o.forcePushes ?? []).map((t) => `'"${t}"'`).join(" ") || "''"} ;;
   "api repos/o/r/commits/${HEAD}") echo '{"commit":{"committer":{"date":"2026-12-01T10:00:00Z"}}}' ;;
-  "api repos/o/r") echo '{"allow_auto_merge":false}' ;;
+  "api repos/o/r") echo '{"allow_auto_merge":true}' ;;
   *"-X PUT repos/o/r/pulls/7/merge"*) ${o.mergedByOther ? `touch "${dir}/merged"; echo "HTTP 405: Pull Request is not mergeable" >&2; exit 1` : o.mergeFails ? 'echo "HTTP 405: Repository rule violations found" >&2; exit 1' : "echo '{\"merged\":true}'"} ;;
   *"-X DELETE"*|*"-X POST"*|"pr ready"*) echo '{}' ;;
   *) echo "unexpected gh call: $*" >&2; exit 99 ;;
@@ -192,4 +192,12 @@ test("the merge fails because another run already merged it: no label put back, 
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /already merged by another run/);
   assert.doesNotMatch(calls(log), /labels -f labels\[\]=needs-human|could not merge/);
+});
+
+test("never arms GitHub's auto-merge, even where the repository allows it: it would outlive a later push", () => {
+  const { bin, log } = fakeGh({ mergeFails: true }); // e.g. the PR conflicts: the merge must fail, not wait armed
+  assert.equal(cli(bin, goArgs()).status, 2);
+  const c = calls(log);
+  assert.doesNotMatch(c, /pr merge|--auto/);
+  assert.match(c, /could not merge; `needs-human` is back/);
 });
