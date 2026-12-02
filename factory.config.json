@@ -166,6 +166,22 @@
         "test": "node --test factory/test/router/router.test.ts"
       },
       {
+        "name": "factory-retry-counts-as-human-fix",
+        "claim": "the factory's own next attempt, opened under a person's token, would resolve its ask as needed",
+        "file": "factory/src/router/outcomes.ts",
+        "find": "!(f.headRef ?? '').startsWith('factory/') && ",
+        "replace": "",
+        "test": "node --test factory/test/router/outcomes.test.ts"
+      },
+      {
+        "name": "native-automerge-armed",
+        "claim": "merge-cli would arm GitHub auto-merge, which merges a later push on an earlier approval",
+        "file": "factory/src/gates/merge-cli.ts",
+        "find": "async function merge(repo: string, pr: PullJson): Promise<string> {\n",
+        "replace": "async function merge(repo: string, pr: PullJson): Promise<string> {\n  if ((await run(\"gh\", [\"pr\", \"merge\", String(pr.number), \"--repo\", repo, \"--auto\", \"--squash\"], process.cwd(), 120_000)).code === 0) return \"auto\";\n",
+        "test": "node --test factory/test/gates/merge-cli.test.ts"
+      },
+      {
         "name": "retries-start-cold",
         "claim": "every implementer retry would start a fresh session and re-read the repository (mission 1)",
         "file": "factory/src/graph/run.ts",
