@@ -158,6 +158,14 @@
         "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
       },
       {
+        "name": "go-on-pr-ignores-closed-issue",
+        "claim": "a /factory go on a factory PR would find no decision (it is recorded on the issue) and fail to record",
+        "file": "factory/src/router/resolve.ts",
+        "find": "const ids = new Set([n, ...also]",
+        "replace": "const ids = new Set([n]",
+        "test": "node --test factory/test/router/router.test.ts"
+      },
+      {
         "name": "retries-start-cold",
         "claim": "every implementer retry would start a fresh session and re-read the repository (mission 1)",
         "file": "factory/src/graph/run.ts",

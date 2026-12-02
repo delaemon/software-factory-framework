@@ -8,7 +8,7 @@ import { route, bucketOf, isNovel, type RouteFeatures, type RouteOptions } from 
 import { defaultPolicy, parsePolicy } from '../../src/router/policy.ts';
 import { makeRouter, parseDecisions, type DecisionRecord } from '../../src/router/decide.ts';
 import { learn } from '../../src/router/learn.ts';
-import { parseCommand, findTarget, applyResolution } from '../../src/router/resolve.ts';
+import { parseCommand, findTarget, applyResolution, closingIssues } from '../../src/router/resolve.ts';
 import { askBody } from '../../src/router/ask.ts';
 import { recordingSpans } from '../../src/graph/tracing.ts';
 
@@ -215,4 +215,12 @@ test('ask body names the reason, the options, and the decision id', () => {
   const b = askBody(dec('d9', 'ask', null), 'summary here');
   assert.match(b, /\/factory go/); assert.match(b, /\/factory needed/); assert.match(b, /factory-decision:d9/);
   assert.match(b, /summary here/);
+});
+
+test('a go on a PR finds the ask recorded on the issue that PR closes (first live go: PR #20 closing #8)', () => {
+  const ds = [{ id: 'on-8', task_id: 'issue-8', choice: 'ask', resolution: null }] as any[];
+  assert.deepEqual(closingIssues('Closes #8\n\nalso fixes #9, see #10'), [8, 9]);
+  assert.equal(findTarget(ds, 20, 'unneeded'), null, 'the PR number alone has no decision');
+  assert.equal(findTarget(ds, 20, 'unneeded', closingIssues('Closes #8'))?.id, 'on-8');
+  assert.equal(findTarget(ds, 20, 'unneeded', closingIssues('mentions #8 only')), null);
 });
