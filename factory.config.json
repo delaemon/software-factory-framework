@@ -166,6 +166,14 @@
         "test": "node --test factory/test/router/router.test.ts"
       },
       {
+        "name": "factory-retry-counts-as-human-fix",
+        "claim": "the factory's own next attempt, opened under a person's token, would resolve its ask as needed",
+        "file": "factory/src/router/outcomes.ts",
+        "find": "!(f.headRef ?? '').startsWith('factory/') && ",
+        "replace": "",
+        "test": "node --test factory/test/router/outcomes.test.ts"
+      },
+      {
         "name": "native-automerge-armed",
         "claim": "merge-cli would arm GitHub auto-merge, which merges a later push on an earlier approval",
         "file": "factory/src/gates/merge-cli.ts",
