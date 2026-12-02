@@ -212,6 +212,22 @@
         "find": "for (const l of env.queueLabels ?? ['factory-queued'])",
         "replace": "for (const l of ['factory-queued'])",
         "test": "node --test factory/test/graph/actions.test.ts"
+      },
+      {
+        "name": "eval-baseline-is-candidate",
+        "claim": "the eval would compare the candidate role with itself and report a meaningless tie",
+        "file": "factory/src/evals/evaluate.ts",
+        "find": "{ name: 'baseline', text: fromBase ?? readFileSync(baselineFile, 'utf8')",
+        "replace": "{ name: 'baseline', text: readFileSync(baselineFile, 'utf8')",
+        "test": "node --test factory/test/evals/evals.test.ts"
+      },
+      {
+        "name": "eval-missing-base-falls-back",
+        "claim": "a failed base lookup would silently fall back to the candidate file",
+        "file": "factory/src/evals/evaluate.ts",
+        "find": "  if (o.baselineText && fromBase === null) return",
+        "replace": "  if (false) return",
+        "test": "node --test factory/test/evals/evals.test.ts"
       }
     ],
     "$mutants": "Verified by hand (workstream A): each applied alone, `npm test --workspace apps/orders` reported a failing test, reverted. Behaviour only: nothing here edits a constant the tests also read. Mutants with a `test` run that suite instead of app.test (factory code the app suite never runs); the go-* ones were each applied alone and killed by it."

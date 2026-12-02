@@ -11,9 +11,9 @@ const EVALS = join(REPO, 'factory', 'evals');
 const AGENTS = join(REPO, 'factory', 'agents');
 const candidate = readFileSync(join(EVALS, 'fixtures', 'candidate-implementer.md'), 'utf8');
 
-test('ships 3-8 tasks, each with a checker that FAILS on the untouched workspace', async () => {
+test('ships 3-6 tasks, each with a checker that FAILS on the untouched workspace', async () => {
   const tasks = loadTasks(EVALS);
-  assert.ok(tasks.length >= 3 && tasks.length <= 8, `${tasks.length} tasks`);
+  assert.ok(tasks.length >= 3 && tasks.length <= 6, `${tasks.length} tasks`);
   for (const t of tasks) {
     const ws = await fsDeps.prepare(t);
     try { assert.equal(await fsDeps.check(t, ws), false, `${t.id} checker passes with no change: it would bite nothing`); }
@@ -92,4 +92,21 @@ test('runEvals hands the agent reply to the checker as a file', async () => {
 test('no tasks for a role is not_run, never an accept', async () => {
   const v = await evaluateRole('analyst', candidate, 'c', { evalsDir: EVALS, agentsDir: AGENTS, fake: null, real: null, models: [] });
   assert.equal(v.verdict, 'not_run');
+});
+
+test('the baseline is the role on the base branch, not the working-tree file (which is the candidate)', async () => {
+  const seen: string[] = [];
+  const fake = { name: 'fake', run: async (req: any) => { seen.push(req.systemPrompt); return { ok: true, text: '', model: 'm', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, costUsd: 0, durationMs: 0 }; } };
+  const withBody = (b: string) => readFileSync(join(AGENTS, 'implementer.md'), 'utf8').replace(/^(---[\s\S]*?\n---\n)[\s\S]*$/, `$1${b}\n`);
+  const v = await evaluateRole('implementer', withBody('CANDIDATE BODY'), 'candidate.md', { evalsDir: EVALS, agentsDir: AGENTS, fake: fake as any, real: null, models: [],
+    baselineText: async () => withBody('BASE BODY') });
+  assert.doesNotMatch(v.reason, /base branch/, 'the base lookup succeeded');
+  assert.ok(seen.some((p) => /BASE BODY/.test(p)), 'baseline arm ran on the base-branch text');
+  assert.ok(seen.some((p) => /CANDIDATE BODY/.test(p)), 'candidate arm ran on the candidate');
+});
+
+test('a base lookup that fails is not_run, never a comparison of the candidate with itself', async () => {
+  const v = await evaluateRole('implementer', candidate, 'candidate.md', { evalsDir: EVALS, agentsDir: AGENTS, fake: null, real: null, models: [], baselineText: async () => null });
+  assert.equal(v.verdict, 'not_run');
+  assert.match(v.reason, /base branch/);
 });

@@ -25,11 +25,10 @@ test('reviewer and QA get the changed paths; other roles do not', async () => {
   assert.ok(by('reviewer').length && by('qa').length);
 });
 
-test('QA is limited to the diff scope with a tighter turn cap; the reviewer prompt is unchanged (its eval was rejected)', () => {
-  const role = (n: string) => readFileSync(join(REPO, 'factory', 'agents', `${n}.md`), 'utf8');
-  const q = parseRole(role('qa'));
-  assert.ok((q.maxTurns ?? Infinity) <= 15, `qa maxTurns ${q.maxTurns}`);
-  assert.match(q.body, /Files in scope/);
-  // eval 20261202T111640Z: same pass count, +22% cost on opus, so the reviewer change was dropped
-  assert.doesNotMatch(parseRole(role('reviewer')).body, /Files in scope/);
+test('role prompts are unchanged: both evals found no improvement, so only the scope list in the prompt ships', () => {
+  const role = (n: string) => parseRole(readFileSync(join(REPO, 'factory', 'agents', `${n}.md`), 'utf8'));
+  // eval 20261202T111640Z: reviewer same pass count, +22% cost on opus.
+  // eval 20261202T132458Z (after the qa task wording fix): qa 1/1 -> 1/1 on both models, haiku cost unchanged.
+  for (const n of ['reviewer', 'qa']) assert.doesNotMatch(role(n).body, /Files in scope/, `${n}.md changed without an accepting eval`);
+  assert.equal(role('qa').maxTurns, 25);
 });

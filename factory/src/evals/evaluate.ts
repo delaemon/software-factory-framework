@@ -43,6 +43,9 @@ export async function evaluateRole(role: string, candidateText: string, candidat
   if (!tasks.length) return { verdict: 'not_run', reason: `no eval tasks for role ${role}`, scores: {} };
   const baselineFile = join(o.agentsDir, `${role}.md`);
   const fromBase = o.baselineText ? await o.baselineText(role) : null;
+  // With a base lookup, failing it must not fall back to the working tree: in the
+  // eval flow that file is the candidate, and the run would compare it with itself.
+  if (o.baselineText && fromBase === null) return { verdict: 'not_run', reason: `could not read ${role}.md from the base branch: no baseline to compare against`, scores: {} };
   if (fromBase === null && !existsSync(baselineFile)) return { verdict: 'not_run', reason: `no baseline ${baselineFile}`, scores: {} };
   const arms: Arm[] = [
     { name: 'baseline', text: fromBase ?? readFileSync(baselineFile, 'utf8'), source: fromBase !== null ? `${baselineFile}@base` : baselineFile },
