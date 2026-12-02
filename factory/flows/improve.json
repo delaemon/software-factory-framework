@@ -3,16 +3,48 @@
   "description": "Analysis report -> ranked improvements -> issues. Proposed role/skill edits are run through the eval comparison before filing (rule 11); a rejected or unevaluated one is filed labelled eval-rejected, never applied.",
   "start": "analyst",
   "nodes": {
-    "analyst": { "role": "analyst", "inputs": ["analysisReport"] },
-    "plan": { "role": "improvement-planner", "inputs": ["analysisReport"] },
-    "eval_proposals": { "kind": "action", "action": "eval_proposals" },
-    "file_issues": { "kind": "action", "action": "file_issues" },
-    "end": { "kind": "end" }
+    "analyst": {
+      "role": "analyst",
+      "inputs": [
+        "analysisReport",
+        "missions"
+      ]
+    },
+    "plan": {
+      "role": "improvement-planner",
+      "inputs": [
+        "analysisReport",
+        "missions"
+      ]
+    },
+    "eval_proposals": {
+      "kind": "action",
+      "action": "eval_proposals"
+    },
+    "file_issues": {
+      "kind": "action",
+      "action": "file_issues"
+    },
+    "end": {
+      "kind": "end"
+    }
   },
   "edges": [
-    { "from": "analyst", "to": "plan" },
-    { "from": "plan", "to": "eval_proposals" },
-    { "from": "eval_proposals", "to": "file_issues" },
-    { "from": "file_issues", "to": "end" }
+    {
+      "from": "analyst",
+      "to": "plan"
+    },
+    {
+      "from": "plan",
+      "to": "eval_proposals"
+    },
+    {
+      "from": "eval_proposals",
+      "to": "file_issues"
+    },
+    {
+      "from": "file_issues",
+      "to": "end"
+    }
   ]
 }
