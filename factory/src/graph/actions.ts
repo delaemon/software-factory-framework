@@ -6,7 +6,7 @@ import type { ActionContext } from './run.ts';
 import { verdictsByRole } from './run.ts';
 import type { Flow, NodeResult } from './types.ts';
 import type { Gh } from './github.ts';
-import { addLabel, comment, createPr, verdictComment, REVIEWED } from './github.ts';
+import { addLabel, removeLabel, comment, createPr, verdictComment, REVIEWED } from './github.ts';
 import type { Git } from './workspace.ts';
 import { commitAll } from './workspace.ts';
 import { askBody, NEEDS_HUMAN } from '../router/ask.ts';
@@ -78,6 +78,11 @@ export function makeActions(env: ActionEnv): Record<string, (ctx: ActionContext)
         });
         // Dry-run has no PR number; show the verdict comment it would post (#0).
         if (pr !== null || env.gh.dryRun) await postVerdict(env, ctx, pr ?? 0);
+      }
+      // Labels from an earlier run of this issue are stale once a PR exists; an ask below re-adds needs-human.
+      if (ctx.task.issue && (pr !== null || env.gh.dryRun)) {
+        await removeLabel(env.gh, ctx.task.issue, NEEDS_HUMAN);
+        await removeLabel(env.gh, ctx.task.issue, 'factory-queued');
       }
       const target = ctx.task.issue ?? pr ?? ctx.task.pr;
       if (ask && target) await askHuman(env, ctx, target);
