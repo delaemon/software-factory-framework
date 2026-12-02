@@ -83,6 +83,10 @@ function staleGo(f: MergeFacts): string | null {
   const go = f.humanGo;
   if (!go) return null;
   if (go.sha !== f.pr.headSha) return `go was given on ${go.sha}, head is now ${f.pr.headSha}: a new answer is needed`;
+  // The commit date is whatever the committer wrote. Without a time GitHub itself
+  // recorded, a commit dated before the go but pushed after it is indistinguishable
+  // from the one the human looked at — so no recorded push time, no merge.
+  if (!f.pr.headSeenAt) return "GitHub has not recorded when the head was pushed (no check run has started on it), so the go cannot be tied to it: a new answer is needed once CI starts";
   for (const t of [f.pr.headCommittedAt, f.pr.headSeenAt]) {
     if (t && !(Date.parse(go.at) >= Date.parse(t))) return `go was given at ${go.at}, before the head commit appeared at ${t}: a new answer is needed`;
   }

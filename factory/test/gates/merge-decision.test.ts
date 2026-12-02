@@ -79,12 +79,19 @@ test("a malformed verdict asks a human rather than guessing", () => {
 });
 
 const go = (sha: string, at = "2026-12-01T12:00:00Z") => ({ sha, by: "owner", at });
+const seen = { headSeenAt: "2026-12-01T10:01:00Z" }; // when GitHub started CI on the head
+
+test("a go cannot be tied to a head GitHub has no push time for: no merge", () => {
+  const d = decide(facts({ comments: [], humanGo: go("abc") }));
+  assert.notEqual(d.action, "merge");
+  assert.match(d.reasons.join("; "), /has not recorded when the head was pushed/);
+});
 
 test("a go given before the head commit does not merge, even when the SHA matches (a push raced the workflow)", () => {
-  const d = decide(facts({ comments: [], humanGo: go("abc", "2026-12-01T09:00:00Z") }, { draft: true, labels: ["needs-human"] }));
+  const d = decide(facts({ comments: [], humanGo: go("abc", "2026-12-01T09:00:00Z") }, { ...seen, draft: true, labels: ["needs-human"] }));
   assert.notEqual(d.action, "merge");
   assert.match(d.reasons.join("; "), /before the head commit.*a new answer is needed/);
-  assert.equal(decide(facts({ comments: [], humanGo: go("abc", "2026-12-01T10:00:00Z") })).action, "merge");
+  assert.equal(decide(facts({ comments: [], humanGo: go("abc", "2026-12-01T10:02:00Z") }, seen)).action, "merge");
 });
 
 test("a go before GitHub first saw the head (pushed after the go, commit dated earlier) does not merge", () => {
@@ -96,26 +103,26 @@ test("a go before GitHub first saw the head (pushed after the go, commit dated e
 });
 
 test("human go on SHA X merges X, with no verdict, while the PR is still draft and needs-human", () => {
-  const d = decide(facts({ comments: [], humanGo: go("abc") }, { draft: true, labels: ["factory", "needs-human"] }));
+  const d = decide(facts({ comments: [], humanGo: go("abc") }, { ...seen, draft: true, labels: ["factory", "needs-human"] }));
   assert.equal(d.action, "merge", d.reasons.join("; "));
   assert.match(d.reasons.join(), /human go by owner on abc/);
 });
 
 test("human go on X does not merge a new head Y", () => {
-  const d = decide(facts({ comments: [], humanGo: go("abc") }, { headSha: "def", draft: true, labels: ["needs-human"] }));
+  const d = decide(facts({ comments: [], humanGo: go("abc") }, { ...seen, headSha: "def", draft: true, labels: ["needs-human"] }));
   assert.notEqual(d.action, "merge");
   assert.match(d.reasons.join("; "), /go was given on abc, head is now def: a new answer is needed/);
 });
 
 test("human go with red or unfinished gates does not merge", () => {
-  const red = decide(facts({ humanGo: go("abc"), checks: [{ name: "gates", status: "completed", conclusion: "failure" }] }));
+  const red = decide(facts({ humanGo: go("abc"), checks: [{ name: "gates", status: "completed", conclusion: "failure" }] }, seen));
   assert.equal(red.action, "needs-human");
   assert.match(red.reasons.join("; "), /CI not green: gates=failure/);
-  const wait = decide(facts({ humanGo: go("abc"), checks: [{ name: "gates", status: "in_progress", conclusion: null }] }));
+  const wait = decide(facts({ humanGo: go("abc"), checks: [{ name: "gates", status: "in_progress", conclusion: null }] }, seen));
   assert.equal(wait.action, "wait");
-  assert.equal(decide(facts({ humanGo: go("abc"), checks: [] })).action, "wait");
+  assert.equal(decide(facts({ humanGo: go("abc"), checks: [] }, seen)).action, "wait");
 });
 
 test("a go on a closed PR waits", () => {
-  assert.equal(decide(facts({ humanGo: go("abc") }, { state: "closed" })).action, "wait");
+  assert.equal(decide(facts({ humanGo: go("abc") }, { ...seen, state: "closed" })).action, "wait");
 });

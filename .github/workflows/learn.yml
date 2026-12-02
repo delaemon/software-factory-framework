@@ -24,7 +24,8 @@ jobs:
     permissions:
       contents: write # push to factory-data
     outputs:
-      result: ${{ steps.resolve.outputs.result }}
+      action: ${{ steps.resolve.outputs.action }}
+      verdict: ${{ steps.resolve.outputs.verdict }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,7 +53,8 @@ jobs:
           set +e
           node factory/src/router/resolve.ts --from-comment | tee resolve.json
           code=${PIPESTATUS[0]}
-          echo "result=$(tail -n 1 resolve.json)" >> "$GITHUB_OUTPUT"
+          # Plain outputs, not a JSON blob: an empty blob makes fromJSON() fail the job.
+          node -e 'try { const r = JSON.parse(require("fs").readFileSync("resolve.json","utf8").trim().split("\n").at(-1)); console.log("action=" + (r.action ?? "")); console.log("verdict=" + (r.verdict ?? "")); } catch {}' >> "$GITHUB_OUTPUT"
           exit "$code"
         id: resolve
 
@@ -72,8 +74,8 @@ jobs:
   proceed:
     needs: learn
     if: >-
-      github.event.issue.pull_request && needs.learn.outputs.result != '' &&
-      (fromJSON(needs.learn.outputs.result).action == 'proceed' || fromJSON(needs.learn.outputs.result).verdict == 'wrong_auto')
+      github.event.issue.pull_request &&
+      (needs.learn.outputs.action == 'proceed' || needs.learn.outputs.verdict == 'wrong_auto')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -91,10 +93,13 @@ jobs:
           node-version: 22
 
       - name: go proceeds — clear needs-human, mark ready, decide the merge pinned to this head
-        # A trusted `/factory go` on a factory/* PR. The head SHA is read now: a
-        # later push needs a new answer. Gates must still be green, and the main
-        # ruleset still applies.
-        if: ${{ fromJSON(needs.learn.outputs.result).action == 'proceed' }}
+        # A trusted `/factory go` on a factory/* PR. The head SHA is read when this
+        # job runs, so merge-decision also requires GitHub's own record of when that
+        # head was pushed (first check run) to predate the comment: a commit pushed
+        # after the go needs a new answer whatever date it carries. Gates must still
+        # be green, and the main ruleset still applies. needs-human comes off only
+        # on the way to a merge, and goes back on if the merge is refused.
+        if: ${{ needs.learn.outputs.action == 'proceed' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -108,7 +113,7 @@ jobs:
           node factory/src/gates/merge-cli.ts --pr "$PR" --human-go-sha "$sha" --human-go-by "$GO_BY" --human-go-at "$GO_AT" --ignore-check proceed --ignore-check learn
 
       - name: wrong on a merged PR — open an issue to revert or fix
-        if: ${{ fromJSON(needs.learn.outputs.result).verdict == 'wrong_auto' }}
+        if: ${{ needs.learn.outputs.verdict == 'wrong_auto' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.issue.number }}

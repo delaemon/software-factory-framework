@@ -100,12 +100,26 @@ async function act(repo: string, pr: PullJson, d: MergeDecision, dry: boolean, g
   if (d.action === "wait") return;
   if (d.action === "merge") {
     if (go) {
-      // Only now that the decision says merge: clear the ask and take the PR out of draft.
-      if (pr.labels.some((l) => l.name === "needs-human")) await run("gh", ["pr", "edit", String(pr.number), "--repo", repo, "--remove-label", "needs-human"], process.cwd(), 120_000);
-      if (pr.draft) {
-        const r = await run("gh", ["pr", "ready", String(pr.number), "--repo", repo], process.cwd(), 120_000);
-        if (r.code !== 0) throw new ApiError(`gh pr ready failed: ${r.output.trim().slice(0, 300)}`);
+      // Only now that the decision says merge: clear the ask and take the PR out
+      // of draft. If anything after this fails (ruleset refuses, head moved), the
+      // ask goes back on, so the PR never sits unlabelled and unmerged.
+      const hadLabel = pr.labels.some((l) => l.name === "needs-human");
+      try {
+        if (hadLabel) await gh(["-X", "DELETE", `repos/${repo}/issues/${pr.number}/labels/needs-human`]);
+        if (pr.draft) {
+          const r = await run("gh", ["pr", "ready", String(pr.number), "--repo", repo], process.cwd(), 120_000);
+          if (r.code !== 0) throw new ApiError(`gh pr ready failed: ${r.output.trim().slice(0, 300)}`);
+        }
+        const how = await merge(repo, pr);
+        summary(`#${pr.number}: merge path used — ${how}`);
+      } catch (e) {
+        const why = (e as Error).message.slice(0, 500);
+        await gh(["-X", "POST", `repos/${repo}/issues/${pr.number}/labels`, "-f", "labels[]=needs-human"]).catch(() => undefined);
+        await gh(["-X", "POST", `repos/${repo}/issues/${pr.number}/comments`, "-f",
+          `body=**\`/factory go\` on ${go.sha} could not merge; \`needs-human\` is back.**\n\n${why}`]).catch(() => undefined);
+        throw e;
       }
+      return;
     }
     const how = await merge(repo, pr);
     summary(`#${pr.number}: merge path used — ${how}`);
