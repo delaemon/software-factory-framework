@@ -164,6 +164,14 @@
         "find": "const ids = new Set([n, ...also]",
         "replace": "const ids = new Set([n]",
         "test": "node --test factory/test/router/router.test.ts"
+      },
+      {
+        "name": "factory-retry-counts-as-human-fix",
+        "claim": "the factory's own next attempt, opened under a person's token, would resolve its ask as needed",
+        "file": "factory/src/router/outcomes.ts",
+        "find": "!(f.headRef ?? '').startsWith('factory/') && ",
+        "replace": "",
+        "test": "node --test factory/test/router/outcomes.test.ts"
       }
     ],
     "$mutants": "Verified by hand (workstream A): each applied alone, `npm test --workspace apps/orders` reported a failing test, reverted. Behaviour only: nothing here edits a constant the tests also read. Mutants with a `test` run that suite instead of app.test (factory code the app suite never runs); the go-* ones were each applied alone and killed by it."
