@@ -44,3 +44,14 @@ test('createPr uses REST pulls with base and draft flag; a failed call throws', 
   const bad: Gh = { dryRun: false, print: () => {}, api: async () => ({ code: 1, stdout: '', stderr: 'HTTP 422' }) };
   await assert.rejects(createPr(bad, { title: 't', head: 'h', base: 'main', body: '', draft: false }), /HTTP 422/);
 });
+
+test('factory-priority is picked first, even when a normal queued issue is older', async () => {
+  const { readFileSync } = await import('node:fs');
+  const labels: string[] = JSON.parse(readFileSync(new URL('../../../factory.config.json', import.meta.url), 'utf8')).factory.queueLabels;
+  assert.equal(labels[0], 'factory-priority', 'the real config must list factory-priority first');
+  const gh = ghWith({
+    'labels=factory-priority': [{ number: 21, title: 'urgent', labels: [{ name: 'factory-priority' }] }],
+    'labels=factory-queued': [{ number: 6, title: 'older', labels: [{ name: 'factory-queued' }] }],
+  });
+  assert.equal((await pickNextIssue(gh, labels))?.number, 21);
+});
