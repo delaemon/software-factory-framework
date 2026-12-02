@@ -162,6 +162,7 @@
     },
     "dataBranch": "factory-data",
     "queueLabels": [
+      "factory-priority",
       "factory-queued",
       "factory"
     ],
