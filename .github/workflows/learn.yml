@@ -16,13 +16,15 @@ concurrency:
 jobs:
   learn:
     if: >-
-      contains(github.event.issue.labels.*.name, 'needs-human') &&
+      (contains(github.event.issue.labels.*.name, 'needs-human') || contains(github.event.comment.body, '/factory wrong')) &&
       github.event.comment.user.type != 'Bot' &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write # push to factory-data
+    outputs:
+      result: ${{ steps.resolve.outputs.result }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +48,13 @@ jobs:
           COMMENT_BODY: ${{ github.event.comment.body }}
           COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-        run: node factory/src/router/resolve.ts --from-comment
+        run: |
+          set +e
+          node factory/src/router/resolve.ts --from-comment | tee resolve.json
+          code=${PIPESTATUS[0]}
+          echo "result=$(tail -n 1 resolve.json)" >> "$GITHUB_OUTPUT"
+          exit "$code"
+        id: resolve
 
       - name: recompute the router policy
         run: node factory/src/router/learn.ts
@@ -58,3 +66,55 @@ jobs:
           git config user.name factory-bot
           git config user.email factory-bot@users.noreply.github.com
           node scripts/factory-data.ts push -m "learn: resolution from #${ISSUE_NUMBER}" decisions
+
+  # Acting on the answer. Kept apart from `learn` so that job's permissions stay
+  # as narrow as they were. `/factory needed` changes nothing on the PR.
+  proceed:
+    needs: learn
+    if: >-
+      github.event.issue.pull_request && needs.learn.outputs.result != '' &&
+      (fromJSON(needs.learn.outputs.result).action == 'proceed' || fromJSON(needs.learn.outputs.result).verdict == 'wrong_auto')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # gh pr ready, merge
+      issues: write # remove label, comment, open the follow-up issue
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: go proceeds — clear needs-human, mark ready, decide the merge pinned to this head
+        # A trusted `/factory go` on a factory/* PR. The head SHA is read now: a
+        # later push needs a new answer. Gates must still be green, and the main
+        # ruleset still applies.
+        if: ${{ fromJSON(needs.learn.outputs.result).action == 'proceed' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          GO_BY: ${{ github.event.comment.user.login }}
+          GO_AT: ${{ github.event.comment.created_at }}
+        run: |
+          ref=$(gh pr view "$PR" --json headRefName --jq .headRefName)
+          case "$ref" in factory/*) ;; *) echo "not a factory PR: $ref"; exit 0 ;; esac
+          sha=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
+          node factory/src/gates/merge-cli.ts --pr "$PR" --human-go-sha "$sha" --human-go-by "$GO_BY" --human-go-at "$GO_AT" --ignore-check proceed --ignore-check learn
+
+      - name: wrong on a merged PR — open an issue to revert or fix
+        if: ${{ fromJSON(needs.learn.outputs.result).verdict == 'wrong_auto' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number }}
+          WHO: ${{ github.event.comment.user.login }}
+        run: |
+          if [ "$(gh pr view "$PR" --json state --jq .state)" = "MERGED" ]; then
+            gh issue create --label factory --title "Revert or fix #$PR (marked wrong by a human)" \
+              --body "@$WHO marked the automatic merge of #$PR as wrong. Revert or fix it."
+          fi

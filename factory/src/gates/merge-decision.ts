@@ -9,6 +9,10 @@
 // opened the PR): anyone can comment, and a forged "approve" from a stranger
 // must not merge anything.
 //
+// A fourth input, `humanGo`, is a trusted person's `/factory go`. It stands in
+// for the verdict and the human-only policy checks, but only for the head SHA it
+// was given on: a later push needs a new answer. It never overrides CI.
+//
 // Three answers:
 //   merge        — every condition holds; merge exactly `headSha`
 //   wait         — not decidable yet (no verdict, CI still running); do nothing
@@ -27,6 +31,8 @@ export interface MergeFacts {
     headRef: string;
     /** ISO time of the head commit; a verdict older than it reviewed different code. */
     headCommittedAt?: string;
+    /** ISO time GitHub first recorded activity (a check run) on the head: when it was pushed, not when it was authored. */
+    headSeenAt?: string;
     draft?: boolean;
     state?: string;
     labels: string[];
@@ -37,6 +43,8 @@ export interface MergeFacts {
   checks: CheckRun[];
   /** Check names to disregard (this workflow's own job). */
   ignoreChecks?: string[];
+  /** A trusted human's `/factory go`, bound to the head SHA it was given on. */
+  humanGo?: { sha: string; by: string; at: string };
 }
 
 export interface Verdict {
@@ -70,7 +78,25 @@ export function parseVerdict(body: string): Verdict | string | null {
 const sameUser = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const OK_CONCLUSIONS = new Set(["success", "neutral", "skipped"]);
 
+/** Why a go does not apply to this head, or null when it does: same SHA, and given after the head commit. */
+function staleGo(f: MergeFacts): string | null {
+  const go = f.humanGo;
+  if (!go) return null;
+  if (go.sha !== f.pr.headSha) return `go was given on ${go.sha}, head is now ${f.pr.headSha}: a new answer is needed`;
+  for (const t of [f.pr.headCommittedAt, f.pr.headSeenAt]) {
+    if (t && !(Date.parse(go.at) >= Date.parse(t))) return `go was given at ${go.at}, before the head commit appeared at ${t}: a new answer is needed`;
+  }
+  return null;
+}
+
 export function decide(f: MergeFacts): MergeDecision {
+  const stale = staleGo(f);
+  const d = decideInner(f, f.humanGo !== undefined && stale === null);
+  if (stale && !(f.pr.state && f.pr.state !== "open")) return { ...d, reasons: [...d.reasons, stale] };
+  return d;
+}
+
+function decideInner(f: MergeFacts, goValid: boolean): MergeDecision {
   const trusted = (who: string) => sameUser(who, f.repoOwner) || sameUser(who, f.pr.author);
   // Latest trusted comment carrying a verdict block wins.
   const candidates = f.comments
@@ -79,6 +105,17 @@ export function decide(f: MergeFacts): MergeDecision {
   const latest = candidates.at(-1);
 
   if (f.pr.state && f.pr.state !== "open") return { action: "wait", reasons: [`PR is ${f.pr.state}`], verdict: null };
+  if (goValid && f.humanGo) {
+    const go = f.humanGo;
+    const ignored = new Set(f.ignoreChecks ?? []);
+    const cs = f.checks.filter((c) => !ignored.has(c.name));
+    const bad = cs.filter((c) => c.status === "completed" && !OK_CONCLUSIONS.has(c.conclusion ?? ""));
+    if (bad.length) return { action: "needs-human", reasons: [`CI not green: ${bad.map((c) => `${c.name}=${c.conclusion}`).join(", ")}`, "a human go does not override gates"], verdict: null };
+    if (cs.length === 0) return { action: "wait", reasons: ["no CI checks have reported on the head commit yet"], verdict: null };
+    const running = cs.filter((c) => c.status !== "completed");
+    if (running.length) return { action: "wait", reasons: [`CI still running: ${running.map((c) => c.name).join(", ")}`], verdict: null };
+    return { action: "merge", reasons: [`human go by ${go.by} on ${go.sha} and CI green`], verdict: null };
+  }
   if (!latest) return { action: "wait", reasons: ["no sff-verdict comment from a trusted author yet"], verdict: null };
   const parsed = parseVerdict(latest.body);
   if (typeof parsed === "string" || parsed === null) {
