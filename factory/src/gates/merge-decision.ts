@@ -9,13 +9,25 @@
 // opened the PR): anyone can comment, and a forged "approve" from a stranger
 // must not merge anything.
 //
+// A fourth input is a trusted person's `/factory go`: either passed in
+// (`humanGo`, when learn.yml acts on the comment as it arrives) or read from the
+// comments, so a go given while CI was still running is used when CI finishes.
+// It stands in for the verdict and the autonomy policy, but only for a head
+// GitHub saw before the go: a later push needs a new answer. It never overrides
+// CI, and never turns a fake-engine run into a real one.
+//
 // Three answers:
 //   merge        — every condition holds; merge exactly `headSha`
 //   wait         — not decidable yet (no verdict, CI still running); do nothing
 //   needs-human  — a condition failed; label needs-human with the reasons
+import { isPersonAnswer, parseCommand } from "../router/command.ts";
 import type { FactoryConfig } from "./types.ts";
 
-export interface PrComment { author: string; body: string; createdAt: string }
+export interface PrComment {
+  author: string; body: string; createdAt: string;
+  /** author_association, performed_via_github_app slug (null: typed by a person), user.type == Bot. */
+  association?: string; viaApp?: string | null; bot?: boolean;
+}
 export interface CheckRun { name: string; status: string; conclusion: string | null }
 
 export interface MergeFacts {
@@ -27,6 +39,8 @@ export interface MergeFacts {
     headRef: string;
     /** ISO time of the head commit; a verdict older than it reviewed different code. */
     headCommittedAt?: string;
+    /** ISO time GitHub created a check suite for the head on this PR's branch: when it was pushed here, not when it was authored. */
+    headSeenAt?: string;
     draft?: boolean;
     state?: string;
     labels: string[];
@@ -37,6 +51,8 @@ export interface MergeFacts {
   checks: CheckRun[];
   /** Check names to disregard (this workflow's own job). */
   ignoreChecks?: string[];
+  /** A trusted human's `/factory go`, bound to the head SHA it was given on. */
+  humanGo?: { sha: string; by: string; at: string };
 }
 
 export interface Verdict {
@@ -50,6 +66,8 @@ export interface MergeDecision {
   action: "merge" | "wait" | "needs-human";
   reasons: string[];
   verdict: Verdict | null;
+  /** Whether a human go was in play: `applied` decided this, `stale` was set aside (a new answer is needed). */
+  go?: "applied" | "stale";
 }
 
 const FENCE = /```sff-verdict[^\S\n]*\n([\s\S]*?)\n?```/;
@@ -70,7 +88,51 @@ export function parseVerdict(body: string): Verdict | string | null {
 const sameUser = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const OK_CONCLUSIONS = new Set(["success", "neutral", "skipped"]);
 
-export function decide(f: MergeFacts): MergeDecision {
+/** Why a go does not apply to this head, or null when it does: same SHA, and given after the head commit. */
+function staleGo(f: MergeFacts): string | null {
+  const go = f.humanGo;
+  if (!go) return null;
+  if (go.sha !== f.pr.headSha) return `go was given on ${go.sha}, head is now ${f.pr.headSha}: a new answer is needed`;
+  // The commit date is whatever the committer wrote. Without a time GitHub itself
+  // recorded, a commit dated before the go but pushed after it is indistinguishable
+  // from the one the human looked at — so no recorded push time, no merge.
+  if (!f.pr.headSeenAt) return "GitHub has not recorded when the head was pushed (no check suite for it on this branch), so the go cannot be tied to it: a new answer is needed once CI starts";
+  for (const t of [f.pr.headCommittedAt, f.pr.headSeenAt]) {
+    if (t && !(Date.parse(go.at) >= Date.parse(t))) return `go was given at ${go.at}, before the head commit appeared at ${t}: a new answer is needed`;
+  }
+  return null;
+}
+
+/**
+ * The latest `/factory …` answer a person gave in the comments, if it says go.
+ * Only a person's comment counts (`isPersonAnswer`: trusted association, not a
+ * bot, not posted through an app — the factory's own comments are), parsed by
+ * the same grammar resolve.ts records, so a later `needed`/`stop` on any line
+ * cancels an earlier go.
+ */
+export function goFromComments(comments: PrComment[]): { by: string; at: string } | null {
+  const answers = comments
+    .filter((c) => isPersonAnswer(c))
+    .map((c) => ({ c, v: parseCommand(c.body) }))
+    .filter((x) => x.v !== null)
+    .sort((a, b) => Date.parse(a.c.createdAt) - Date.parse(b.c.createdAt));
+  const last = answers.at(-1);
+  if (!last || last.v !== "unneeded") return null;
+  return { by: last.c.author, at: last.c.createdAt };
+}
+
+export function decide(input: MergeFacts): MergeDecision {
+  // A go read back from the comments only answers an open ask, as learn.yml's does.
+  const read = input.humanGo || !input.pr.labels.includes("needs-human") ? null : goFromComments(input.comments);
+  const f: MergeFacts = read ? { ...input, humanGo: { sha: input.pr.headSha, ...read } } : input;
+  const stale = staleGo(f);
+  const applied = f.humanGo !== undefined && stale === null;
+  const d = decideInner(f, applied);
+  if (stale && !(f.pr.state && f.pr.state !== "open")) return { ...d, reasons: [...d.reasons, stale], go: "stale" };
+  return applied ? { ...d, go: "applied" } : d;
+}
+
+function decideInner(f: MergeFacts, goValid: boolean): MergeDecision {
   const trusted = (who: string) => sameUser(who, f.repoOwner) || sameUser(who, f.pr.author);
   // Latest trusted comment carrying a verdict block wins.
   const candidates = f.comments
@@ -79,6 +141,24 @@ export function decide(f: MergeFacts): MergeDecision {
   const latest = candidates.at(-1);
 
   if (f.pr.state && f.pr.state !== "open") return { action: "wait", reasons: [`PR is ${f.pr.state}`], verdict: null };
+  if (goValid && f.humanGo) {
+    const go = f.humanGo;
+    const pv = latest ? parseVerdict(latest.body) : null;
+    if (pv && typeof pv !== "string" && pv.engine === "fake") {
+      return { action: "needs-human", reasons: ["the review came from the fake engine; a go does not make it a real result"], verdict: pv };
+    }
+    const ignored = new Set(f.ignoreChecks ?? []);
+    const cs = f.checks.filter((c) => !ignored.has(c.name));
+    const bad = cs.filter((c) => c.status === "completed" && !OK_CONCLUSIONS.has(c.conclusion ?? ""));
+    if (bad.length) return { action: "needs-human", reasons: [`CI not green: ${bad.map((c) => `${c.name}=${c.conclusion}`).join(", ")}`, "a human go does not override gates"], verdict: null };
+    if (cs.length === 0) return { action: "wait", reasons: ["no CI checks have reported on the head commit yet"], verdict: null };
+    // Whatever has reported being green is not enough: the gate checks must be among them.
+    const missing = (f.config.autonomy?.requiredChecks ?? ["gates"]).filter((n) => !cs.some((c) => c.name === n));
+    if (missing.length) return { action: "wait", reasons: [`required check(s) not reported yet: ${missing.join(", ")}`], verdict: null };
+    const running = cs.filter((c) => c.status !== "completed");
+    if (running.length) return { action: "wait", reasons: [`CI still running: ${running.map((c) => c.name).join(", ")}`], verdict: null };
+    return { action: "merge", reasons: [`human go by ${go.by} on ${go.sha} and CI green`], verdict: null };
+  }
   if (!latest) return { action: "wait", reasons: ["no sff-verdict comment from a trusted author yet"], verdict: null };
   const parsed = parseVerdict(latest.body);
   if (typeof parsed === "string" || parsed === null) {

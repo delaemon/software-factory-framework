@@ -15,14 +15,20 @@ concurrency:
 
 jobs:
   learn:
+    # performed_via_github_app: the factory posts as the owner's account through an
+    # app, so this is what keeps its own comments from answering its own asks.
     if: >-
       contains(github.event.issue.labels.*.name, 'needs-human') &&
       github.event.comment.user.type != 'Bot' &&
+      github.event.comment.performed_via_github_app == null &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write # push to factory-data
+    outputs:
+      action: ${{ steps.resolve.outputs.action }}
+      command: ${{ steps.command.outputs.command }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,6 +42,15 @@ jobs:
 
       - run: npm ci
 
+      # Before anything that can fail: acting on a go must not depend on recording it.
+      - name: read the command
+        id: command
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          node factory/src/router/resolve.ts --parse-only \
+            | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log("command=" + (r.command ?? ""))' >> "$GITHUB_OUTPUT"
+
       - name: pull the decision log from factory-data
         run: node scripts/factory-data.ts pull decisions
 
@@ -46,7 +61,14 @@ jobs:
           COMMENT_BODY: ${{ github.event.comment.body }}
           COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-        run: node factory/src/router/resolve.ts --from-comment
+        run: |
+          set +e
+          node factory/src/router/resolve.ts --from-comment | tee resolve.json
+          code=${PIPESTATUS[0]}
+          # Plain outputs, not a JSON blob: an empty blob makes fromJSON() fail the job.
+          node -e 'try { const r = JSON.parse(require("fs").readFileSync("resolve.json","utf8").trim().split("\n").at(-1)); console.log("action=" + (r.action ?? "")); } catch {}' >> "$GITHUB_OUTPUT"
+          exit "$code"
+        id: resolve
 
       - name: recompute the router policy
         run: node factory/src/router/learn.ts
@@ -58,3 +80,57 @@ jobs:
           git config user.name factory-bot
           git config user.email factory-bot@users.noreply.github.com
           node scripts/factory-data.ts push -m "learn: resolution from #${ISSUE_NUMBER}" decisions
+
+  # Acting on the answer. Kept apart from `learn` so that job's permissions stay
+  # as narrow as they were. `/factory needed` changes nothing on the PR. A go
+  # given while CI is running is also read back from the comments by
+  # automerge.yml when CI completes (merge-decision.ts: goFromComments).
+  proceed:
+    needs: learn
+    # Same group as automerge.yml, so a go and CI finishing cannot both merge the
+    # same head (the loser would put needs-human back on a merged PR).
+    concurrency:
+      group: automerge-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    # always(): if recording the answer fails (no matching decision, a race on
+    # factory-data), the go still proceeds. The first live go was lost that way.
+    # The trust rules ran in learn's own `if`, so a skipped learn means no go.
+    if: >-
+      always() && needs.learn.result != 'skipped' &&
+      github.event.issue.pull_request &&
+      needs.learn.outputs.command == 'unneeded'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # merge
+      pull-requests: write # gh pr ready, merge
+      issues: write # remove or restore needs-human, comment
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false # gh uses GH_TOKEN; no write token left in .git/config
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: go proceeds — clear needs-human, mark ready, decide the merge pinned to this head
+        # A trusted `/factory go` on a factory/* PR. The head SHA is read when this
+        # job runs, so merge-decision also requires GitHub's own record of when that
+        # head was pushed to this branch (its check suite) to predate the comment: a commit pushed
+        # after the go needs a new answer whatever date it carries. Gates must still
+        # be green, and the main ruleset still applies. needs-human comes off only
+        # on the way to a merge, and goes back on if the merge is refused.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          GO_BY: ${{ github.event.comment.user.login }}
+          GO_AT: ${{ github.event.comment.created_at }}
+        run: |
+          ref=$(gh pr view "$PR" --json headRefName --jq .headRefName)
+          case "$ref" in factory/*) ;; *) echo "not a factory PR: $ref"; exit 0 ;; esac
+          sha=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
+          node factory/src/gates/merge-cli.ts --pr "$PR" --human-go-sha "$sha" --human-go-by "$GO_BY" --human-go-at "$GO_AT" --ignore-check proceed --ignore-check learn

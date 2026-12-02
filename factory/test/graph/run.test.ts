@@ -31,6 +31,22 @@ test('failing quick gates loop back to implement, then continue once green', asy
   assert.doesNotMatch(implPrompts[0], /typecheck broke/);
 });
 
+test('implement retries resume the previous attempt session; first attempt and other roles start cold', async () => {
+  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []) });
+  await runFlow(h.deps, { runId: 'r2s', task });
+  const impl = h.engine.calls.filter((c) => c.role === 'implementer');
+  assert.equal(impl.length, 3);
+  assert.equal(impl[0].resumeSessionId, undefined);
+  assert.equal(impl[1].resumeSessionId, 'fake-implementer-' + (h.engine.calls.indexOf(impl[0]) + 1));
+  assert.equal(impl[2].resumeSessionId, 'fake-implementer-' + (h.engine.calls.indexOf(impl[1]) + 1));
+  assert.ok(h.engine.calls.filter((c) => c.role !== 'implementer').every((c) => c.resumeSessionId === undefined));
+  // The session id lives on the event log, so a replayed run resumes the same session.
+  const ends = h.events.filter((e) => e.type === 'node_end' && e.node === 'implement') as any[];
+  assert.ok(ends.every((e) => typeof e.session_id === 'string'));
+  const flow = loadRepoFlow('change');
+  assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), flow).sessions['implement'], ends.at(-1).session_id);
+});
+
 test('attempt cap: gates that never pass route with attempts_exhausted after 3 implements', async () => {
   const h = harness({ gates: (tier) => gate(tier, ['tests']) });
   const s = await runFlow(h.deps, { runId: 'r3', task });

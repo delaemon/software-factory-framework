@@ -20,20 +20,22 @@ import { parseDecisions } from './decide.ts';
 
 export type Verdict = Resolution['verdict'];
 
-export function parseCommand(body: string): Verdict | null {
-  const m = body.match(/^\s*\/factory\s+(go|proceed|unneeded|needed|stop|hold|wrong|wrong_auto)\b/im);
-  if (!m) return null;
-  const w = m[1].toLowerCase();
-  if (w === 'go' || w === 'proceed' || w === 'unneeded') return 'unneeded';
-  if (w === 'wrong' || w === 'wrong_auto') return 'wrong_auto';
-  return 'needed';
+export { parseCommand, TRUSTED_ASSOCIATIONS } from './command.ts';
+import { parseCommand, TRUSTED_ASSOCIATIONS } from './command.ts';
+
+/**
+ * Issues a PR body closes ("Closes #8"). A change run records its ask against
+ * the issue, so a `/factory go` on the PR must find it there: the first live go
+ * (PR #20, closing #8) failed with "no open decision for #20".
+ */
+export function closingIssues(body: string): number[] {
+  return [...new Set([...String(body ?? '').matchAll(/\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)/gi)].map((m) => Number(m[1])))];
 }
 
-export const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-
-/** Which decision a comment on issue/PR `n` answers. */
-export function findTarget(decisions: DecisionRecord[], n: number, verdict: Verdict): DecisionRecord | null {
-  const mine = decisions.filter((d) => d.task_id === `issue-${n}` || d.task_id === `pr-${n}`);
+/** Which decision a comment on issue/PR `n` answers; `also` are issues that PR closes. */
+export function findTarget(decisions: DecisionRecord[], n: number, verdict: Verdict, also: number[] = []): DecisionRecord | null {
+  const ids = new Set([n, ...also].flatMap((k) => [`issue-${k}`, `pr-${k}`]));
+  const mine = decisions.filter((d) => ids.has(d.task_id));
   const pool = verdict === 'wrong_auto'
     ? mine.filter((d) => d.choice === 'auto' && d.resolution?.verdict !== 'wrong_auto')
     : mine.filter((d) => d.choice === 'ask' && d.resolution === null);
@@ -66,7 +68,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const { parseArgs } = await import('node:util');
   const { loadSettings } = await import('../graph/config.ts');
   const { values } = parseArgs({ options: {
-    'from-comment': { type: 'boolean' }, id: { type: 'string' }, verdict: { type: 'string' },
+    'from-comment': { type: 'boolean' }, 'parse-only': { type: 'boolean' }, id: { type: 'string' }, verdict: { type: 'string' },
     by: { type: 'string' }, note: { type: 'string' }, decisions: { type: 'string' },
   } });
   const s = loadSettings(process.cwd());
@@ -75,6 +77,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const text = existsSync(s.decisionsFile) ? readFileSync(s.decisionsFile, 'utf8') : '';
   const out = (o: object, code: number): never => { process.stdout.write(JSON.stringify(o) + '\n'); process.exit(code); };
   let id: string | undefined = values.id; let verdict: Verdict | null = null; let resolution: Resolution;
+  // --parse-only: just the command in $COMMENT_BODY, so acting on a go never
+  // depends on whether recording it succeeded.
+  if (values['parse-only']) out({ command: parseCommand(process.env.COMMENT_BODY ?? '') ?? '' }, 0);
   if (values['from-comment']) {
     const path = process.env.GITHUB_EVENT_PATH;
     if (!path || !existsSync(path)) out({ error: 'GITHUB_EVENT_PATH not set or missing' }, 3);
@@ -84,7 +89,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (!verdict) out({ skipped: 'no /factory command in comment' }, 3);
     if (!TRUSTED_ASSOCIATIONS.includes(ev.comment?.author_association)) out({ skipped: `untrusted author_association ${ev.comment?.author_association}` }, 3);
     const n = Number(ev.issue?.number);
-    const target = findTarget(parseDecisions(text), n, verdict!);
+    const target = findTarget(parseDecisions(text), n, verdict!, ev.issue?.pull_request ? closingIssues(ev.issue?.body ?? '') : []);
     if (!target) out({ error: `no open decision for #${n} matching ${verdict}` }, 1);
     id = target!.id;
     resolution = { by: 'human', verdict: verdict!, note: `${ev.comment?.user?.login ?? 'unknown'}: ${body.trim().slice(0, 200)}` };

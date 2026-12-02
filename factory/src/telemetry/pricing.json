@@ -1,10 +1,10 @@
 {
-  "$comment": "USD per million tokens. EVERY VALUE IS A PLACEHOLDER TO VERIFY against Anthropic's published pricing before any figure derived from it is trusted. 'verified: false' is carried into reports. An unlisted model yields cost null, never 0.",
+  "$comment": "USD per million tokens. Checked against Claude Code claude_code.api_request cost_usd (cache writes at the 1-hour rate, 2x input) by factory/test/telemetry/pricing-reconcile.test.ts; a model may be marked verified only if that test has an event for it. verified false is carried into reports. An unlisted model yields cost null, never 0.",
   "unit": "usd_per_million_tokens",
   "models": {
-    "claude-opus-5-5":   { "input": 5.0, "output": 25.0, "cacheWrite": 6.25, "cacheRead": 0.50, "verified": false },
-    "claude-sonnet-5-5": { "input": 3.0, "output": 15.0, "cacheWrite": 3.75, "cacheRead": 0.30, "verified": false },
-    "claude-haiku-5-5":  { "input": 1.0, "output": 5.0,  "cacheWrite": 1.25, "cacheRead": 0.10, "verified": false },
+    "claude-opus-5-5":   { "input": 4.0, "output": 20.0, "cacheWrite": 8.0, "cacheRead": 0.20, "verified": true },
+    "claude-sonnet-5-5": { "input": 2.0, "output": 10.0, "cacheWrite": 4.0, "cacheRead": 0.10, "verified": true },
+    "claude-haiku-5-5":  { "input": 0.1, "output": 0.5,  "cacheWrite": 0.2, "cacheRead": 0.01, "verified": true },
     "claude-fable-5-2":  { "input": 3.0, "output": 15.0, "cacheWrite": 3.75, "cacheRead": 0.30, "verified": false }
   }
 }

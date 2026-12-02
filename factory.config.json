@@ -84,9 +84,137 @@
         "file": "apps/orders/services/api/src/store.ts",
         "find": "(filter.state === undefined || o.state === filter.state)",
         "replace": "true"
+      },
+      {
+        "name": "go-ignores-head-sha",
+        "claim": "a /factory go given on one commit would merge whatever was pushed after it",
+        "file": "factory/src/gates/merge-decision.ts",
+        "find": "if (go.sha !== f.pr.headSha) return",
+        "replace": "if (false) return",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-without-push-time",
+        "claim": "with no GitHub-recorded push time, a commit dated before the go but pushed after it would merge",
+        "file": "factory/src/gates/merge-decision.ts",
+        "find": "if (!f.pr.headSeenAt) return",
+        "replace": "if (false) return",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-merges-fake-engine",
+        "claim": "a go would turn a fake-engine run into a merged change",
+        "file": "factory/src/gates/merge-decision.ts",
+        "find": "pv.engine === \"fake\"",
+        "replace": "pv.engine === \"never\"",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-later-needed-ignored",
+        "claim": "a /factory needed posted after a go would not cancel it",
+        "file": "factory/src/gates/merge-decision.ts",
+        "find": "const last = answers.at(-1);",
+        "replace": "const last = answers.find((x) => x.v === \"unneeded\");",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-refused-merge-keeps-label-off",
+        "claim": "a merge refused after the label came off would leave the PR unlabelled and unmerged",
+        "file": "factory/src/gates/merge-cli.ts",
+        "find": "await gh([\"-X\", \"POST\", `repos/${repo}/issues/${pr.number}/labels`, \"-f\", \"labels[]=needs-human\"]).catch(() => undefined);",
+        "replace": ";",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-from-the-factory-itself",
+        "claim": "the factory, posting as the owner through its app, could approve its own high-risk PR with a /factory go",
+        "file": "factory/src/router/command.ts",
+        "find": "return c.viaApp === null && ",
+        "replace": "return ",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-read-without-open-ask",
+        "claim": "an old go in the thread would merge a PR nobody was asked about",
+        "file": "factory/src/gates/merge-decision.ts",
+        "find": "input.humanGo || !input.pr.labels.includes(\"needs-human\") ? null",
+        "replace": "input.humanGo ? null",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-before-gate-check",
+        "claim": "a go would merge as soon as any fast check is green, before the gates check exists",
+        "file": "factory/src/gates/merge-decision.ts",
+        "find": "if (missing.length) return",
+        "replace": "if (false) return",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-ignores-force-push-back",
+        "claim": "a commit seen on the branch before, force-pushed back after the go, would merge on its old push time",
+        "file": "factory/src/gates/merge-cli.ts",
+        "find": "[firstSuite, ...forcePushes].sort().at(-1)",
+        "replace": "firstSuite",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-on-pr-ignores-closed-issue",
+        "claim": "a /factory go on a factory PR would find no decision (it is recorded on the issue) and fail to record",
+        "file": "factory/src/router/resolve.ts",
+        "find": "const ids = new Set([n, ...also]",
+        "replace": "const ids = new Set([n]",
+        "test": "node --test factory/test/router/router.test.ts"
+      },
+      {
+        "name": "factory-retry-counts-as-human-fix",
+        "claim": "the factory's own next attempt, opened under a person's token, would resolve its ask as needed",
+        "file": "factory/src/router/outcomes.ts",
+        "find": "!(f.headRef ?? '').startsWith('factory/') && ",
+        "replace": "",
+        "test": "node --test factory/test/router/outcomes.test.ts"
+      },
+      {
+        "name": "native-automerge-armed",
+        "claim": "merge-cli would arm GitHub auto-merge, which merges a later push on an earlier approval",
+        "file": "factory/src/gates/merge-cli.ts",
+        "find": "async function merge(repo: string, pr: PullJson): Promise<string> {\n",
+        "replace": "async function merge(repo: string, pr: PullJson): Promise<string> {\n  if ((await run(\"gh\", [\"pr\", \"merge\", String(pr.number), \"--repo\", repo, \"--auto\", \"--squash\"], process.cwd(), 120_000)).code === 0) return \"auto\";\n",
+        "test": "node --test factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "retries-start-cold",
+        "claim": "every implementer retry would start a fresh session and re-read the repository (mission 1)",
+        "file": "factory/src/graph/run.ts",
+        "find": "resumeSessionId: role === 'implementer' && attempt > 1 ? s.sessions[nodeId] : undefined,",
+        "replace": "resumeSessionId: undefined,",
+        "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
+      },
+      {
+        "name": "failed-resume-not-retried-cold",
+        "claim": "a resume that fails before any paid work (session gone) would fail the attempt instead of starting cold",
+        "file": "factory/src/engines/claude-code.ts",
+        "find": "if (req.resumeSessionId && !result.ok && result.sessionMissing) {",
+        "replace": "if (false) {",
+        "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
+      },
+      {
+        "name": "any-failed-resume-reruns-cold",
+        "claim": "a resumed run that crashed after paid work would be run again cold, paying twice and losing the first spend",
+        "file": "factory/src/engines/claude-code.ts",
+        "find": "if (req.resumeSessionId && !result.ok && result.sessionMissing) {",
+        "replace": "if (req.resumeSessionId && !result.ok) {",
+        "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
+      },
+      {
+        "name": "only-factory-queued-cleared",
+        "claim": "a factory-priority label would stay on an issue whose PR is already open",
+        "file": "factory/src/graph/actions.ts",
+        "find": "for (const l of env.queueLabels ?? ['factory-queued'])",
+        "replace": "for (const l of ['factory-queued'])",
+        "test": "node --test factory/test/graph/actions.test.ts"
       }
     ],
-    "$mutants": "Verified by hand (workstream A): each applied alone, `npm test --workspace apps/orders` reported a failing test, reverted. Behaviour only: nothing here edits a constant the tests also read."
+    "$mutants": "Verified by hand (workstream A): each applied alone, `npm test --workspace apps/orders` reported a failing test, reverted. Behaviour only: nothing here edits a constant the tests also read. Mutants with a `test` run that suite instead of app.test (factory code the app suite never runs); the go-* ones were each applied alone and killed by it."
   },
   "boundary": {
     "pureGlobs": [

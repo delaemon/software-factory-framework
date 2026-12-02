@@ -1,0 +1,10 @@
+[
+  {"model":"claude-haiku-5-5","input_tokens":2,"output_tokens":406,"cache_read_tokens":0,"cache_creation_tokens":43458,"cost_usd":0.0088948},
+  {"model":"claude-haiku-5-5","input_tokens":2,"output_tokens":303,"cache_read_tokens":43458,"cache_creation_tokens":832,"cost_usd":0.00075268},
+  {"model":"claude-opus-5-5","input_tokens":2,"output_tokens":178,"cache_read_tokens":28401,"cache_creation_tokens":14401,"cost_usd":0.1244562},
+  {"model":"claude-opus-5-5","input_tokens":2,"output_tokens":433,"cache_read_tokens":42802,"cache_creation_tokens":3460,"cost_usd":0.0449084},
+  {"model":"claude-opus-5-5","input_tokens":2,"output_tokens":3387,"cache_read_tokens":58872,"cache_creation_tokens":1740,"cost_usd":0.0934424},
+  {"model":"claude-sonnet-5-5","input_tokens":2,"output_tokens":283,"cache_read_tokens":28401,"cache_creation_tokens":15543,"cost_usd":0.0678461},
+  {"model":"claude-sonnet-5-5","input_tokens":2,"output_tokens":455,"cache_read_tokens":51269,"cache_creation_tokens":2317,"cost_usd":0.0188489},
+  {"model":"claude-sonnet-5-5","input_tokens":2,"output_tokens":2431,"cache_read_tokens":53586,"cache_creation_tokens":2544,"cost_usd":0.0398486}
+]

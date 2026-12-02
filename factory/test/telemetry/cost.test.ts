@@ -40,14 +40,14 @@ test("dated / suffixed ids resolve to the longest listed prefix, only at a separ
   assert.equal(priceFor("m-10", TABLE), null, "m-10 is not m-1");
 });
 
-test("pricing.json lists the four models, all marked unverified placeholders", () => {
+test("pricing.json lists the four models with positive rates", () => {
   const t = loadPricing();
   for (const id of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]) {
     const p = t.models[id];
     assert.ok(p, `${id} missing`);
-    assert.equal(p.verified, false);
     for (const k of ["input", "output", "cacheWrite", "cacheRead"] as const) assert.ok(p[k] > 0, `${id}.${k}`);
   }
+  assert.equal(t.models["claude-fable-5-2"].verified, false, "fable has no reconciling event");
   // The default table is used when none is passed.
   assert.equal(typeof costUsd("claude-sonnet-5-5", usage, () => {}), "number");
   assert.equal(costUsd("claude-unknown", usage, () => {}), null);
