@@ -25,7 +25,8 @@ const isHotfixOf = (q: any, n: number) => {
 const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 try {
   const prs: any[] = JSON.parse(sh('gh', ['api', '--paginate', '--slurp', 'repos/{owner}/{repo}/pulls?state=closed&base=main&per_page=100'])).flat();
-  const merged = prs.filter((p) => p.merged_at);
+  // Oldest first, so the earliest qualifying hot-fix is the one found.
+  const merged = prs.filter((p) => p.merged_at).sort((a, b) => Date.parse(a.merged_at) - Date.parse(b.merged_at));
   const reverts = parseRevertedShas(sh('git', ['log', 'origin/main', '--format=%H%x00%cI%x00%B%x1e']));
   const closes = (p: any) => [...String(p.body ?? '').matchAll(/\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)/gi)].map((m) => Number(m[1]));
   const merges: FactoryMerge[] = [];
@@ -45,7 +46,7 @@ try {
     for (const issue of new Set(closes(p))) {
       if (!wanted.has(issue)) continue;
       const files: any[] = JSON.parse(sh('gh', ['api', '--paginate', '--slurp', `repos/{owner}/{repo}/pulls/${p.number}/files?per_page=100`])).flat();
-      fixes.push({ issue, pr: p.number, mergedAt: p.merged_at, authorIsBot: p.user?.type === 'Bot', paths: files.map((f) => f.filename) });
+      fixes.push({ issue, pr: p.number, mergedAt: p.merged_at, authorIsBot: p.user?.type === 'Bot', headRef: p.head?.ref, paths: files.map((f) => f.filename) });
     }
   }
   const found = inferResolutions(decisions, merges, fixes, Date.now(), Number(values.days ?? 7));

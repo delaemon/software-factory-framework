@@ -39,6 +39,9 @@ test('exhausted ask + human code fix => needed; docs-only or bot fix => nothing'
   assert.equal(inferResolutions([ask], [], [fix()], NOW)[0].resolution.verdict, 'needed');
   assert.deepEqual(inferResolutions([ask], [], [fix({ paths: ['README.md', 'docs/x.txt'] })], NOW), []);
   assert.deepEqual(inferResolutions([ask], [], [fix({ authorIsBot: true })], NOW), []);
+  // the factory's own next attempt, opened under a person's token, is not a human fix
+  assert.deepEqual(inferResolutions([ask], [], [fix({ headRef: 'factory/5-retry' })], NOW), []);
+  assert.equal(inferResolutions([ask], [], [fix({ headRef: 'fix/by-hand' })], NOW).length, 1);
   assert.deepEqual(inferResolutions([dec({ choice: 'ask', reason: 'low_confidence' })], [], [fix()], NOW), []);
 });
 
