@@ -28,6 +28,7 @@ jobs:
       contents: write # push to factory-data
     outputs:
       action: ${{ steps.resolve.outputs.action }}
+      command: ${{ steps.command.outputs.command }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +41,15 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      # Before anything that can fail: acting on a go must not depend on recording it.
+      - name: read the command
+        id: command
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          node factory/src/router/resolve.ts --parse-only \
+            | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log("command=" + (r.command ?? ""))' >> "$GITHUB_OUTPUT"
 
       - name: pull the decision log from factory-data
         run: node scripts/factory-data.ts pull decisions
@@ -82,9 +92,13 @@ jobs:
     concurrency:
       group: automerge-${{ github.event.issue.number }}
       cancel-in-progress: false
+    # always(): if recording the answer fails (no matching decision, a race on
+    # factory-data), the go still proceeds. The first live go was lost that way.
+    # The trust rules ran in learn's own `if`, so a skipped learn means no go.
     if: >-
+      always() && needs.learn.result != 'skipped' &&
       github.event.issue.pull_request &&
-      needs.learn.outputs.action == 'proceed'
+      needs.learn.outputs.command == 'unneeded'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
