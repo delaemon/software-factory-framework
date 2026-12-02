@@ -45,7 +45,7 @@ npm run factory -- --task "..." --allow-fake   # オフラインで fake エン�
 npm run analyze                  # reports/analysis-latest.{md,json}
 ```
 
-GitHub 上では：issue に `factory` ラベル → 実装 PR → レビュー → 緑なら自動マージ。毎日 `improve.yml` が分析して改善 issue を起票する。必要な設定は `docs/SETUP.md`。
+GitHub 上では：issue に `factory` ラベル → 実装 PR → レビュー → 緑なら自動マージ。急ぎの issue には `factory-priority` を付けると、キューの先頭で拾われる。毎日 `improve.yml` が分析して改善 issue を起票する。必要な設定は `docs/SETUP.md`。
 
 ## 参考
 
