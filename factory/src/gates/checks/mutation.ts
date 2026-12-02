@@ -83,13 +83,17 @@ export const mutation: Gate = {
     const evidence: string[] = [];
     try {
       copyTree(ctx.root, ws);
-      const baseline = await sh(cmd, ws, timeout);
-      if (baseline.code !== 0 || baseline.timedOut) {
-        return {
-          exit: 2,
-          summary: `the suite fails before any mutation (${describeExit(baseline)}); nothing here can be trusted`,
-          evidence: tail(baseline.output),
-        };
+      // A mutant may name its own suite (`test`), e.g. factory code the app suite
+      // never runs. Every suite used must pass unmutated first.
+      for (const c of new Set(mutants.map((m) => m.test ?? cmd))) {
+        const baseline = await sh(c, ws, timeout);
+        if (baseline.code !== 0 || baseline.timedOut) {
+          return {
+            exit: 2,
+            summary: `the suite fails before any mutation (${c}: ${describeExit(baseline)}); nothing here can be trusted`,
+            evidence: tail(baseline.output),
+          };
+        }
       }
       let survived = 0;
       let broken = 0;
@@ -105,7 +109,7 @@ export const mutation: Gate = {
           broken++; continue;
         }
         fs.writeFileSync(target, original.replace(m.find, m.replace));
-        const out = await sh(cmd, ws, timeout);
+        const out = await sh(m.test ?? cmd, ws, timeout);
         fs.writeFileSync(target, original);
         const failed = out.code !== 0 || out.timedOut || !!out.spawnError;
         const plain = stripAnsi(out.output);
