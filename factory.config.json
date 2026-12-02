@@ -158,6 +158,14 @@
         "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
       },
       {
+        "name": "go-on-pr-ignores-closed-issue",
+        "claim": "a /factory go on a factory PR would find no decision (it is recorded on the issue) and fail to record",
+        "file": "factory/src/router/resolve.ts",
+        "find": "const ids = new Set([n, ...also]",
+        "replace": "const ids = new Set([n]",
+        "test": "node --test factory/test/router/router.test.ts"
+      },
+      {
         "name": "only-factory-queued-cleared",
         "claim": "a factory-priority label would stay on an issue whose PR is already open",
         "file": "factory/src/graph/actions.ts",

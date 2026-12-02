@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { loadTelemetryConfig, type TelemetryConfig } from "../telemetry/config.ts";
 import { flattenDirs } from "../telemetry/flatten.ts";
 import { dayStamp } from "../telemetry/collector.ts";
-import { loadPricing } from "../telemetry/cost.ts";
+import { loadPricing, priceFor, type PricingTable } from "../telemetry/cost.ts";
 import { systemClock, type Clock } from "../telemetry/system.shell.ts";
 import {
   chooseBaseline,
@@ -61,6 +61,14 @@ function writeAtomic(path: string, text: string): void {
   renameSync(tmp, path);
 }
 
+/** True only if real calls used at least one model and every model used is priced and verified. */
+export function pricingVerified(pricing: PricingTable, rows: Array<Record<string, unknown>>): boolean {
+  const models = new Set(rows.map((r) => String(r.model ?? "(none)")));
+  if (models.size === 0) return false;
+  for (const m of models) if (priceFor(m, pricing)?.verified !== true) return false;
+  return true;
+}
+
 export async function analyze(opts: AnalyzeOptions): Promise<AnalyzeOutcome> {
   const { cfg, clock } = opts;
   const out = opts.out ?? ((l: string) => process.stdout.write(l + "\n"));
@@ -107,7 +115,7 @@ export async function analyze(opts: AnalyzeOptions): Promise<AnalyzeOutcome> {
       flat_dir: cfg.flatDir,
       decisions_file: cfg.decisionsFile,
     },
-    pricing_verified: Object.values(pricing.models).every((p) => p.verified === true),
+    pricing_verified: pricingVerified(pricing, result.queries.cost_by_role_model_skill_engine?.rows ?? []),
     headline,
     baseline,
     deltas: computeDeltas(headline, baseline?.headline ?? null),
