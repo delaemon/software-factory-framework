@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write # merge
       pull-requests: write # gh pr ready, merge
       issues: write # remove or restore needs-human, comment
       checks: read

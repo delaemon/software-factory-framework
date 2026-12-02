@@ -31,30 +31,13 @@ export async function addWorktree(git: Git, root: string, dir: string, branch: s
   await ok(git, ['worktree', 'add', '-b', branch, dir, baseSha], root);
 }
 
-/**
- * Worktree at a PR's head (fetched from origin). GitHub moves `pull/N/head`
- * some time after a push, so a review started right after one fetched the
- * previous commit and reviewed code that was no longer the PR (ledger row 9).
- * With `headSha` (the API's head.sha) the worktree is that commit or nothing.
- */
-export async function addPrWorktree(git: Git, root: string, dir: string, pr: number, headSha?: string): Promise<boolean> {
+/** Worktree at a PR's head (fetched from origin). */
+export async function addPrWorktree(git: Git, root: string, dir: string, pr: number): Promise<boolean> {
   const ref = `factory-review-${pr}`;
   const f = await git(['fetch', '--quiet', 'origin', `+pull/${pr}/head:${ref}`], root);
   if (f.code !== 0) return false;
-  let at = ref;
-  if (headSha) {
-    const got = (await git(['rev-parse', ref], root)).stdout.trim();
-    if (got !== headSha) {
-      // The pull ref lags; ask for the commit itself.
-      await git(['fetch', '--quiet', 'origin', headSha], root);
-      if ((await git(['cat-file', '-e', `${headSha}^{commit}`], root)).code !== 0) {
-        throw new Error(`PR #${pr}: pull/${pr}/head is ${got.slice(0, 12)} but the PR head is ${headSha.slice(0, 12)}, and that commit cannot be fetched`);
-      }
-      at = headSha;
-    }
-  }
   mkdirSync(join(dir, '..'), { recursive: true });
-  await ok(git, ['worktree', 'add', '--detach', dir, at], root);
+  await ok(git, ['worktree', 'add', '--detach', dir, ref], root);
   return true;
 }
 
