@@ -79,7 +79,9 @@ export function parseResult(stdout: string, requestedModel: string): Omit<Engine
 }
 
 export function claudeCodeEngine(opts: ClaudeCodeOptions): Engine {
-  async function attempt(req: EngineRequest): Promise<EngineResult> {
+  // What `claude -p --resume <id>` prints (stderr, exit 1) when the session is gone.
+  const SESSION_MISSING = /No conversation found with session ID/i;
+  async function attempt(req: EngineRequest): Promise<EngineResult & { sessionMissing?: boolean }> {
     const model = req.model ?? opts.defaultModel ?? 'default';
     const args = buildArgs(req, { model: opts.defaultModel, maxTurns: opts.defaultMaxTurns });
     const proc = await opts.run(opts.bin ?? 'claude', args, {
@@ -94,8 +96,9 @@ export function claudeCodeEngine(opts: ClaudeCodeOptions): Engine {
       return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: `spawn failed: ${proc.spawnError}` };
     }
     const parsed = parseResult(proc.stdout, model);
-    const result: EngineResult = { ...parsed, durationMs: proc.durationMs };
+    const result: EngineResult & { sessionMissing?: boolean } = { ...parsed, durationMs: proc.durationMs };
     if (proc.code !== 0 && result.ok) { result.ok = false; result.error = `claude exited ${proc.code}`; }
+    if (proc.code !== 0 && SESSION_MISSING.test(`${proc.stderr}\n${proc.stdout}`)) result.sessionMissing = true;
     return result;
   }
   return {
@@ -103,12 +106,14 @@ export function claudeCodeEngine(opts: ClaudeCodeOptions): Engine {
     async run(req) {
       let result = await attempt(req);
       let path: EngineResult['sessionPath'] = req.resumeSessionId ? 'resume' : 'cold';
-      // A resume that failed without paid work (e.g. "No conversation found") is retried once cold.
-      if (req.resumeSessionId && !result.ok && result.costUsd === 0
-        && result.error !== 'timeout' && !result.error?.startsWith('budget_exceeded')) {
+      // Only a resume that never started (the session is gone) is retried cold. Any
+      // other failure may have done paid work that a zero cost cannot rule out:
+      // unparseable output also reads as cost 0.
+      if (req.resumeSessionId && !result.ok && result.sessionMissing) {
         const { resumeSessionId: _drop, ...cold } = req;
         const second = await attempt(cold);
         result = { ...second, durationMs: second.durationMs + result.durationMs };
+        delete result.sessionMissing;
         path = 'cold_fallback';
       }
       result.sessionPath = path;

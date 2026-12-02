@@ -94,7 +94,7 @@ test('claude engine: resume path, and a free failed resume falls back cold exact
   const calls: string[][] = [];
   const run: ProcRunner = async (_c, args) => {
     calls.push(args);
-    if (args.includes('--resume')) return { code: 1, stdout: 'No conversation found', stderr: '', durationMs: 3, timedOut: false };
+    if (args.includes('--resume')) return { code: 1, stdout: '', stderr: 'No conversation found with session ID: old', durationMs: 3, timedOut: false };
     return { code: 0, stdout: SAMPLE, stderr: '', durationMs: 5, timedOut: false };
   };
   const fb = await claudeCodeEngine({ run }).run({ role: 'r', prompt: 'p', cwd: '.', resumeSessionId: 'old' });
@@ -162,4 +162,12 @@ test('instrument records factory.session_path on the invoke_agent span', async (
   await eng.run({ role: 'implementer', prompt: 'p', cwd: '.', resumeSessionId: 'sid' });
   const paths = spans.spans.filter((s) => s.name === 'gen_ai.invoke_agent').map((s) => s.attrs['factory.session_path']);
   assert.deepEqual(paths, ['cold', 'resume']);
+});
+
+test('claude engine: a resumed run that failed for any other reason is not re-run cold (it may have done paid work)', async () => {
+  const calls: string[][] = [];
+  const run = async (_b: string, args: string[]) => { calls.push(args); return { code: 1, stdout: 'garbled, cut off mid-run', stderr: 'killed', durationMs: 3, timedOut: false }; };
+  const r = await claudeCodeEngine({ run } as any).run({ role: 'r', prompt: 'p', cwd: '.', resumeSessionId: 'old' });
+  assert.equal(calls.length, 1, 'no second, cold call');
+  assert.equal(r.ok, false); assert.equal(r.sessionPath, 'resume');
 });

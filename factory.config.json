@@ -169,8 +169,16 @@
         "name": "failed-resume-not-retried-cold",
         "claim": "a resume that fails before any paid work (session gone) would fail the attempt instead of starting cold",
         "file": "factory/src/engines/claude-code.ts",
-        "find": "if (req.resumeSessionId && !result.ok && result.costUsd === 0",
-        "replace": "if (false && req.resumeSessionId && !result.ok && result.costUsd === 0",
+        "find": "if (req.resumeSessionId && !result.ok && result.sessionMissing) {",
+        "replace": "if (false) {",
+        "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
+      },
+      {
+        "name": "any-failed-resume-reruns-cold",
+        "claim": "a resumed run that crashed after paid work would be run again cold, paying twice and losing the first spend",
+        "file": "factory/src/engines/claude-code.ts",
+        "find": "if (req.resumeSessionId && !result.ok && result.sessionMissing) {",
+        "replace": "if (req.resumeSessionId && !result.ok) {",
         "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
       }
     ],
