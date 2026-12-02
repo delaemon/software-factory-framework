@@ -171,6 +171,7 @@ async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: nu
     role, task: s.task, attempt, outputSpec: r.def.output, prior,
     gateRun: role === 'implementer' ? lastGates : undefined,
     diff: node.diff ? await deps.observe.diff() : undefined,
+    scope: node.diff ? await deps.observe.changedPaths() : undefined,
     inputs,
   });
   const remaining = Math.max(0, deps.limits.budgetUsd - s.spend);

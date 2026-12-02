@@ -11,6 +11,9 @@ export interface EvaluateOptions {
   fake: Engine | null;           // the fake tier: always run when a fixture is available
   real: Engine | null;           // the real tier: only with a credential
   models: string[];
+  // Baseline text from the integration branch; without it the working-tree file is
+  // used, which equals the candidate when the candidate edits that file in place.
+  baselineText?: (role: string) => Promise<string | null>;
   print?: (s: string) => void;
 }
 
@@ -21,12 +24,15 @@ export const fsDeps = {
     cpSync(task.workspace, dir, { recursive: true });
     return dir;
   },
-  async check(task: EvalTask, ws: string) {
-    const cmd = task.check.replaceAll('{workspace}', ws).replaceAll('{taskDir}', task.taskDir);
+  async check(task: EvalTask, ws: string, outputFile?: string) {
+    // Without an output file, point outside the agent's workspace at a path that does not exist.
+    const out = outputFile ?? join(tmpdir(), 'sff-eval-no-agent-output');
+    const cmd = task.check.replaceAll('{workspace}', ws).replaceAll('{taskDir}', task.taskDir)
+      .replaceAll('{output}', out);
     // NODE_TEST_CONTEXT leaks from an enclosing `node --test` and makes a child
     // test run report to the parent and exit 0 whatever happened: drop it.
     const { NODE_TEST_CONTEXT: _drop, ...env } = process.env;
-    const r = await runShell(cmd, { cwd: task.taskDir, env: { ...env, EVAL_WORKSPACE: ws }, timeoutMs: 120_000 });
+    const r = await runShell(cmd, { cwd: task.taskDir, env: { ...env, EVAL_WORKSPACE: ws, EVAL_OUTPUT: out }, timeoutMs: 120_000 });
     return r.code === 0;
   },
   async cleanup(ws: string) { rmSync(ws, { recursive: true, force: true }); },
@@ -36,9 +42,10 @@ export async function evaluateRole(role: string, candidateText: string, candidat
   const tasks = loadTasks(o.evalsDir).filter((t) => t.role === role);
   if (!tasks.length) return { verdict: 'not_run', reason: `no eval tasks for role ${role}`, scores: {} };
   const baselineFile = join(o.agentsDir, `${role}.md`);
-  if (!existsSync(baselineFile)) return { verdict: 'not_run', reason: `no baseline ${baselineFile}`, scores: {} };
+  const fromBase = o.baselineText ? await o.baselineText(role) : null;
+  if (fromBase === null && !existsSync(baselineFile)) return { verdict: 'not_run', reason: `no baseline ${baselineFile}`, scores: {} };
   const arms: Arm[] = [
-    { name: 'baseline', text: readFileSync(baselineFile, 'utf8'), source: baselineFile },
+    { name: 'baseline', text: fromBase ?? readFileSync(baselineFile, 'utf8'), source: fromBase !== null ? `${baselineFile}@base` : baselineFile },
     { name: 'candidate', text: candidateText, source: candidateSource },
   ];
   const tiers: Tier[] = [];

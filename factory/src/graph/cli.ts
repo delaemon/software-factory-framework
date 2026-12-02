@@ -15,7 +15,7 @@
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { loadSettings, type Settings } from './config.ts';
 import { parseFlow } from './flow.ts';
 import { parseRole } from './roles.ts';
@@ -171,6 +171,11 @@ const evaluate = (role: string, text: string, source: string) => evaluateRole(ro
   fake: evalFixture && existsSync(evalFixture) ? instrument(fakeEngine(loadFixture(evalFixture)), spans) : null,
   real: hasCredential(process.env) && selection!.name !== 'fake' ? engine : null,
   models: (params.models ?? s.models[role] ?? s.models.implementer ?? '').split(',').filter(Boolean),
+  // run_evals only (eval flow): the candidate is a file; the baseline is the role as of the base branch.
+  baselineText: flowName !== 'eval' ? undefined : async (role) => {
+    const r = await git(['show', `${base ?? s.baseBranch}:${relative(s.root, join(s.agentsDir, `${role}.md`))}`], s.root);
+    return r.code === 0 ? r.stdout : null;
+  },
   print,
 });
 
