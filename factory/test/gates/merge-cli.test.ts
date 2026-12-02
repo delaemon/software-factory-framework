@@ -12,7 +12,7 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const CLI = join(ROOT, "factory/src/gates/merge-cli.ts");
 const HEAD = "abc1234";
 
-interface Opts { labels?: string[]; checkName?: string; mergeFails?: boolean; suite?: { branch: string; at: string } | null; comments?: object[]; checkStatus?: string }
+interface Opts { forcePushes?: string[]; labels?: string[]; checkName?: string; mergeFails?: boolean; suite?: { branch: string; at: string } | null; comments?: object[]; checkStatus?: string }
 
 function fakeGh(o: Opts = {}): { bin: string; log: string } {
   const dir = mkdtempSync(join(tmpdir(), "sff-merge-"));
@@ -32,6 +32,7 @@ case "$*" in
   *"issues/7/comments --jq"*) cat "${dir}/comments.jsonl" ;;
   *"commits/${HEAD}/check-runs"*) echo '${check}' ;;
   *"commits/${HEAD}/check-suites"*) echo '${suites}' ;;
+  *"issues/7/events"*) printf '%s\n' ${(o.forcePushes ?? []).map((t) => `'"${t}"'`).join(" ") || "''"} ;;
   "api repos/o/r/commits/${HEAD}") echo '{"commit":{"committer":{"date":"2026-12-01T10:00:00Z"}}}' ;;
   "api repos/o/r") echo '{"allow_auto_merge":false}' ;;
   *"-X PUT repos/o/r/pulls/7/merge"*) ${o.mergeFails ? 'echo "HTTP 405: Repository rule violations found" >&2; exit 1' : "echo '{\"merged\":true}'"} ;;
@@ -171,4 +172,16 @@ test("a go waits for the gate check itself, not whatever check reported first", 
   assert.equal(cli(bin, goArgs()).status, 0);
   assert.match(calls(log), /required check\(s\) not reported yet: gates/);
   assert.doesNotMatch(calls(log), /pulls\/7\/merge/);
+});
+
+test("a commit seen on the branch earlier and force-pushed back after the go: its old suite time does not count, no merge", () => {
+  // suite for HEAD created 10:01 (first time on the branch); go at 12:00; HEAD force-pushed back at 12:30
+  const { bin, log } = fakeGh({ forcePushes: ["2026-12-01T11:00:00Z", "2026-12-01T12:30:00Z"] });
+  assert.equal(cli(bin, goArgs()).status, 0);
+  assert.match(calls(log), /before the head commit appeared at 2026-12-01T12:30:00Z/);
+  assert.doesNotMatch(calls(log), /pulls\/7\/merge/);
+  // a force push before the go is fine
+  const earlier = fakeGh({ forcePushes: ["2026-12-01T11:00:00Z"] });
+  assert.equal(cli(earlier.bin, goArgs()).status, 0);
+  assert.match(calls(earlier.log), /pulls\/7\/merge/);
 });

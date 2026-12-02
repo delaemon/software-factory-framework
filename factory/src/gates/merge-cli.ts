@@ -39,17 +39,22 @@ async function decideFor(repo: string, n: number, ignore: string[], humanGo?: { 
   }
   const root = findRoot(process.cwd());
   if (!root) throw new ApiError("no factory.config.json: cannot read the autonomy policy");
-  const [files, comments, checks, commit, suites] = await Promise.all([
+  const [files, comments, checks, commit, suites, forcePushes] = await Promise.all([
     ghLines<string>(["--paginate", `repos/${repo}/pulls/${n}/files`, "--jq", ".[] | .filename | @json"]),
     ghLines<PrComment>(["--paginate", `repos/${repo}/issues/${n}/comments`, "--jq", ".[] | {author: .user.login, body: .body, createdAt: .created_at, association: .author_association, viaApp: (.performed_via_github_app.slug // null), bot: (.user.type == \"Bot\")}"]),
     ghLines<CheckRun>(["--paginate", `repos/${repo}/commits/${pr.head.sha}/check-runs`, "--jq", ".check_runs[] | {name, status, conclusion}"]),
     ghJson<{ commit: { committer: { date: string } } }>([`repos/${repo}/commits/${pr.head.sha}`]),
     ghLines<{ branch: string | null; createdAt: string }>(["--paginate", `repos/${repo}/commits/${pr.head.sha}/check-suites`, "--jq", ".check_suites[] | {branch: .head_branch, createdAt: .created_at}"]),
+    ghLines<string>(["--paginate", `repos/${repo}/issues/${n}/events`, "--jq", '.[] | select(.event == "head_ref_force_pushed") | .created_at | @json']),
   ]);
   // When this head reached *this branch*, as GitHub recorded it (a check suite is
   // created on push). The commit date is whatever the committer wrote, and a
   // suite from another branch says nothing about when this PR got the commit.
-  const seen = suites.filter((x) => x.branch === pr.head.ref).map((x) => x.createdAt).sort()[0];
+  // GitHub keeps one suite per commit, so a commit seen here before and pushed
+  // back later keeps its old time. Putting an old commit back at the head is
+  // always a force push, so the latest force push counts as a push time too.
+  const firstSuite = suites.filter((x) => x.branch === pr.head.ref).map((x) => x.createdAt).sort()[0];
+  const seen = firstSuite ? [firstSuite, ...forcePushes].sort().at(-1) : undefined;
   const d = decide({
     config: loadConfig(root),
     pr: {
