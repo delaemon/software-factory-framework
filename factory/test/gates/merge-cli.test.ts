@@ -12,7 +12,7 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const CLI = join(ROOT, "factory/src/gates/merge-cli.ts");
 const HEAD = "abc1234";
 
-interface Opts { forcePushes?: string[]; labels?: string[]; checkName?: string; mergeFails?: boolean; suite?: { branch: string; at: string } | null; comments?: object[]; checkStatus?: string }
+interface Opts { mergedByOther?: boolean; forcePushes?: string[]; labels?: string[]; checkName?: string; mergeFails?: boolean; suite?: { branch: string; at: string } | null; comments?: object[]; checkStatus?: string }
 
 function fakeGh(o: Opts = {}): { bin: string; log: string } {
   const dir = mkdtempSync(join(tmpdir(), "sff-merge-"));
@@ -27,7 +27,7 @@ function fakeGh(o: Opts = {}): { bin: string; log: string } {
   writeFileSync(join(dir, "gh"), `#!/bin/sh
 echo "$*" >> "${log}"
 case "$*" in
-  "api repos/o/r/pulls/7") echo '${pr}' ;;
+  "api repos/o/r/pulls/7") if [ -f "${dir}/merged" ]; then echo '{"merged":true}'; else echo '${pr}'; fi ;;
   *"pulls/7/files"*) echo '"apps/orders/src/a.ts"' ;;
   *"issues/7/comments --jq"*) cat "${dir}/comments.jsonl" ;;
   *"commits/${HEAD}/check-runs"*) echo '${check}' ;;
@@ -35,7 +35,7 @@ case "$*" in
   *"issues/7/events"*) printf '%s\n' ${(o.forcePushes ?? []).map((t) => `'"${t}"'`).join(" ") || "''"} ;;
   "api repos/o/r/commits/${HEAD}") echo '{"commit":{"committer":{"date":"2026-12-01T10:00:00Z"}}}' ;;
   "api repos/o/r") echo '{"allow_auto_merge":false}' ;;
-  *"-X PUT repos/o/r/pulls/7/merge"*) ${o.mergeFails ? 'echo "HTTP 405: Repository rule violations found" >&2; exit 1' : "echo '{\"merged\":true}'"} ;;
+  *"-X PUT repos/o/r/pulls/7/merge"*) ${o.mergedByOther ? `touch "${dir}/merged"; echo "HTTP 405: Pull Request is not mergeable" >&2; exit 1` : o.mergeFails ? 'echo "HTTP 405: Repository rule violations found" >&2; exit 1' : "echo '{\"merged\":true}'"} ;;
   *"-X DELETE"*|*"-X POST"*|"pr ready"*) echo '{}' ;;
   *) echo "unexpected gh call: $*" >&2; exit 99 ;;
 esac
@@ -184,4 +184,12 @@ test("a commit seen on the branch earlier and force-pushed back after the go: it
   const earlier = fakeGh({ forcePushes: ["2026-12-01T11:00:00Z"] });
   assert.equal(cli(earlier.bin, goArgs()).status, 0);
   assert.match(calls(earlier.log), /pulls\/7\/merge/);
+});
+
+test("the merge fails because another run already merged it: no label put back, no 'could not merge', exit 0", () => {
+  const { bin, log } = fakeGh({ mergedByOther: true });
+  const r = cli(bin, goArgs());
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /already merged by another run/);
+  assert.doesNotMatch(calls(log), /labels -f labels\[\]=needs-human|could not merge/);
 });

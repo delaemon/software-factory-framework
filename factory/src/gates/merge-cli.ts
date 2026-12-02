@@ -126,6 +126,9 @@ async function act(repo: string, pr: PullJson, d: MergeDecision, dry: boolean, g
         const how = await merge(repo, pr);
         summary(`#${pr.number}: merge path used — ${how}`);
       } catch (e) {
+        // Another run (automerge after CI, the go's own job) may have merged it first.
+        const now = await ghJson<{ merged?: boolean }>([`repos/${repo}/pulls/${pr.number}`]).catch(() => null);
+        if (now?.merged) { summary(`#${pr.number}: already merged by another run`); return; }
         const why = (e as Error).message.slice(0, 500);
         await gh(["-X", "POST", `repos/${repo}/issues/${pr.number}/labels`, "-f", "labels[]=needs-human"]).catch(() => undefined);
         await gh(["-X", "POST", `repos/${repo}/issues/${pr.number}/comments`, "-f",
