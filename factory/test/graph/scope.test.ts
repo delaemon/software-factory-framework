@@ -25,11 +25,11 @@ test('reviewer and QA get the changed paths; other roles do not', async () => {
   assert.ok(by('reviewer').length && by('qa').length);
 });
 
-test('reviewer and QA are limited to the diff scope and have tighter turn caps', () => {
+test('QA is limited to the diff scope with a tighter turn cap; the reviewer prompt is unchanged (its eval was rejected)', () => {
   const role = (n: string) => readFileSync(join(REPO, 'factory', 'agents', `${n}.md`), 'utf8');
-  const r = parseRole(role('reviewer')); const q = parseRole(role('qa'));
-  assert.ok((r.maxTurns ?? Infinity) <= 12, `reviewer maxTurns ${r.maxTurns}`);
+  const q = parseRole(role('qa'));
   assert.ok((q.maxTurns ?? Infinity) <= 15, `qa maxTurns ${q.maxTurns}`);
-  assert.match(r.body, /Files in scope/);
   assert.match(q.body, /Files in scope/);
+  // eval 20261202T111640Z: same pass count, +22% cost on opus, so the reviewer change was dropped
+  assert.doesNotMatch(parseRole(role('reviewer')).body, /Files in scope/);
 });
