@@ -22,6 +22,7 @@ export function buildArgs(req: EngineRequest, defaults: { model?: string; maxTur
   if (model) args.push('--model', model);
   if (maxTurns) args.push('--max-turns', String(maxTurns));
   if (req.systemPrompt) args.push('--append-system-prompt', req.systemPrompt);
+  if (req.resumeSessionId) args.push('--resume', req.resumeSessionId);
   if (req.allowedTools && req.allowedTools.length) args.push('--allowedTools', req.allowedTools.join(','));
   // Defence in depth only: the orchestrator re-checks spend after the call (rule 19).
   if (req.budgetUsd !== undefined && req.budgetUsd > 0) args.push('--max-budget-usd', req.budgetUsd.toFixed(4));
@@ -78,25 +79,39 @@ export function parseResult(stdout: string, requestedModel: string): Omit<Engine
 }
 
 export function claudeCodeEngine(opts: ClaudeCodeOptions): Engine {
+  async function attempt(req: EngineRequest): Promise<EngineResult> {
+    const model = req.model ?? opts.defaultModel ?? 'default';
+    const args = buildArgs(req, { model: opts.defaultModel, maxTurns: opts.defaultMaxTurns });
+    const proc = await opts.run(opts.bin ?? 'claude', args, {
+      cwd: req.cwd,
+      env: buildEnv(opts.env ?? process.env, req, opts.otelEndpoint),
+      timeoutMs: req.timeoutMs ?? opts.defaultTimeoutMs,
+    });
+    if (proc.timedOut) {
+      return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: 'timeout' };
+    }
+    if (proc.spawnError) {
+      return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: `spawn failed: ${proc.spawnError}` };
+    }
+    const parsed = parseResult(proc.stdout, model);
+    const result: EngineResult = { ...parsed, durationMs: proc.durationMs };
+    if (proc.code !== 0 && result.ok) { result.ok = false; result.error = `claude exited ${proc.code}`; }
+    return result;
+  }
   return {
     name: 'claude-code',
     async run(req) {
-      const model = req.model ?? opts.defaultModel ?? 'default';
-      const args = buildArgs(req, { model: opts.defaultModel, maxTurns: opts.defaultMaxTurns });
-      const proc = await opts.run(opts.bin ?? 'claude', args, {
-        cwd: req.cwd,
-        env: buildEnv(opts.env ?? process.env, req, opts.otelEndpoint),
-        timeoutMs: req.timeoutMs ?? opts.defaultTimeoutMs,
-      });
-      if (proc.timedOut) {
-        return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: 'timeout' };
+      let result = await attempt(req);
+      let path: EngineResult['sessionPath'] = req.resumeSessionId ? 'resume' : 'cold';
+      // A resume that failed without paid work (e.g. "No conversation found") is retried once cold.
+      if (req.resumeSessionId && !result.ok && result.costUsd === 0
+        && result.error !== 'timeout' && !result.error?.startsWith('budget_exceeded')) {
+        const { resumeSessionId: _drop, ...cold } = req;
+        const second = await attempt(cold);
+        result = { ...second, durationMs: second.durationMs + result.durationMs };
+        path = 'cold_fallback';
       }
-      if (proc.spawnError) {
-        return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: `spawn failed: ${proc.spawnError}` };
-      }
-      const parsed = parseResult(proc.stdout, model);
-      const result: EngineResult = { ...parsed, durationMs: proc.durationMs };
-      if (proc.code !== 0 && result.ok) { result.ok = false; result.error = `claude exited ${proc.code}`; }
+      result.sessionPath = path;
       // Rule 19: budget is enforced here, whatever the engine claims it honoured.
       if (req.budgetUsd !== undefined && result.costUsd > req.budgetUsd) {
         result.ok = false; result.error = `budget_exceeded: ${result.costUsd.toFixed(4)} > ${req.budgetUsd.toFixed(4)}`;

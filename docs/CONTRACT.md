@@ -71,11 +71,13 @@ export interface EngineRequest {
   model?: string; maxTurns?: number; budgetUsd?: number;
   allowedTools?: string[]; skill?: string;
   systemPrompt?: string; timeoutMs?: number; attributes?: Record<string, string>; // additive (C): role body, orchestrator timeout, OTEL resource attrs
+  resumeSessionId?: string; // additive: implementer retries continue the previous session (claude --resume)
 }
 export interface EngineResult {
   ok: boolean; text: string; model: string; sessionId?: string;
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
   costUsd: number; durationMs: number; error?: string;
+  sessionPath?: 'resume' | 'cold' | 'cold_fallback'; // additive: span attribute factory.session_path
 }
 export interface Engine { name: string; run(req: EngineRequest): Promise<EngineResult>; }
 ```

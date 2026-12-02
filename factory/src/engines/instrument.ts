@@ -30,6 +30,7 @@ export function instrument(engine: Engine, spans: Spans, cost: CostFn = async ()
         'factory.cost_usd': costUsd,
         'factory.cost_source': priced === null ? 'engine' : 'price_table',
         'factory.ok': res.ok,
+        'factory.session_path': res.sessionPath ?? 'cold',
         ...(res.error ? { 'error.type': res.error.slice(0, 120) } : {}),
       });
       return { ...res, costUsd };

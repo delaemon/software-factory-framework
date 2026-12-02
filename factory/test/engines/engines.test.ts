@@ -84,6 +84,34 @@ test('claude engine: timeout, spawn failure and non-zero exit are failures; time
   assert.equal(c.ok, false);
 });
 
+test('buildArgs adds --resume only when a session id is given', () => {
+  const a = buildArgs({ role: 'r', prompt: 'P', cwd: '.', resumeSessionId: 'sess-9' });
+  assert.equal(a[a.indexOf('--resume') + 1], 'sess-9');
+  assert.ok(!buildArgs({ role: 'r', prompt: 'P', cwd: '.' }).includes('--resume'));
+});
+
+test('claude engine: resume path, and a free failed resume falls back cold exactly once', async () => {
+  const calls: string[][] = [];
+  const run: ProcRunner = async (_c, args) => {
+    calls.push(args);
+    if (args.includes('--resume')) return { code: 1, stdout: 'No conversation found', stderr: '', durationMs: 3, timedOut: false };
+    return { code: 0, stdout: SAMPLE, stderr: '', durationMs: 5, timedOut: false };
+  };
+  const fb = await claudeCodeEngine({ run }).run({ role: 'r', prompt: 'p', cwd: '.', resumeSessionId: 'old' });
+  assert.equal(fb.ok, true);
+  assert.equal(fb.sessionPath, 'cold_fallback');
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].includes('--resume')); assert.ok(!calls[1].includes('--resume'));
+  const resumed = await claudeCodeEngine({ run: stub(SAMPLE) }).run({ role: 'r', prompt: 'p', cwd: '.', resumeSessionId: 'old' });
+  assert.equal(resumed.sessionPath, 'resume');
+  const cold = await claudeCodeEngine({ run: stub(SAMPLE) }).run({ role: 'r', prompt: 'p', cwd: '.' });
+  assert.equal(cold.sessionPath, 'cold');
+  // A timeout is not a resume failure: no cold retry.
+  const tcalls = stub('', { timedOut: true });
+  const t = await claudeCodeEngine({ run: tcalls }).run({ role: 'r', prompt: 'p', cwd: '.', resumeSessionId: 'old' });
+  assert.equal(t.error, 'timeout'); assert.equal(t.sessionPath, 'resume');
+});
+
 test('fake engine: role scripting, match filters, sequence then repeat, edits applied inside cwd only', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sff-fake-'));
   writeFileSync(join(dir, 'a.txt'), 'hello world');
@@ -123,4 +151,15 @@ test('select: fake only with --allow-fake AND no credential', () => {
   assert.throws(() => selectEngine({ requested: 'fake', allowFake: false, env: {}, factories }), EngineSelectionError);
   assert.throws(() => selectEngine({ requested: 'fake', allowFake: true, env: { ANTHROPIC_API_KEY: 'k' }, factories }), EngineSelectionError);
   assert.throws(() => selectEngine({ requested: 'mystery', allowFake: true, env: { ANTHROPIC_API_KEY: 'k' }, factories }), EngineSelectionError);
+});
+
+test('instrument records factory.session_path on the invoke_agent span', async () => {
+  const { instrument } = await import('../../src/engines/instrument.ts');
+  const { recordingSpans } = await import('../../src/graph/tracing.ts');
+  const spans = recordingSpans();
+  const eng = instrument(fakeEngine({ responses: { implementer: [{ text: 'x' }] } }), spans);
+  await eng.run({ role: 'implementer', prompt: 'p', cwd: '.' });
+  await eng.run({ role: 'implementer', prompt: 'p', cwd: '.', resumeSessionId: 'sid' });
+  const paths = spans.spans.filter((s) => s.name === 'gen_ai.invoke_agent').map((s) => s.attrs['factory.session_path']);
+  assert.deepEqual(paths, ['cold', 'resume']);
 });
