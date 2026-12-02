@@ -167,6 +167,15 @@ test('a missing named input is an error, not an empty prompt', async () => {
   assert.equal(s.outcome, 'error');
 });
 
+test('gates exit 1 with no failed gate is an error with evidence, not a retryable fail', async () => {
+  const h = harness({ gates: (tier) => ({ ...gate(tier), exit: 1, failed: [], evidence: { 'gates-runner': 'boom' } }) });
+  await runFlow(h.deps, { runId: 'r14', task });
+  const end = h.events.find((e) => e.type === 'node_end' && e.node === 'gates_quick') as any;
+  assert.equal(end.outcome, 'error');
+  assert.equal(end.reason, 'gates_exit_without_failed_gate:1');
+  assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 1);
+});
+
 test('gates exit 3 (did not run) is an error outcome, never a pass', async () => {
   const h = harness({ gates: (tier) => ({ ...gate(tier), exit: 3 }) });
   const s = await runFlow(h.deps, { runId: 'r13', task });

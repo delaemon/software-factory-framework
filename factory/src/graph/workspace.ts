@@ -72,16 +72,16 @@ export async function commitAll(git: Git, cwd: string, message: string): Promise
  * Run workstream D's gates CLI in `cwd`. A gates script that is not there is
  * exit 3 (did not run); output that cannot be parsed is exit 2 (could not look).
  */
-export async function runGates(run: ProcRunner, command: string, cwd: string, tier: Tier): Promise<GateRun> {
+export async function runGates(run: ProcRunner, command: string, cwd: string, tier: Tier, env?: Record<string, string>): Promise<GateRun> {
   const script = command.split(/\s+/).find((t) => /\.(ts|mjs|js)$/.test(t));
   const empty = { tier, failed: [] as string[], didNotRun: [] as string[], evidence: {} as Record<string, string>, weakensGuard: false };
   if (script && !existsSync(isAbsolute(script) ? script : join(cwd, script))) {
     return { ...empty, exit: 3, evidence: { gates: `gates runner ${script} not found` } };
   }
-  const r = await run('sh', ['-c', `${command} --tier ${tier}`], { cwd });
+  const r = await run('sh', ['-c', `${command} --tier ${tier}`], { cwd, env: { ...process.env, ...env } });
   let rep: any;
   try { rep = JSON.parse(r.stdout); } catch {
-    return { ...empty, exit: 2, failed: ['gates-runner'], evidence: { 'gates-runner': (r.stderr || r.stdout).slice(-2000) } };
+    return { ...empty, exit: 2, evidence: { 'gates-runner': (r.stderr || r.stdout).slice(-2000) } };
   }
   const results: any[] = Array.isArray(rep.results) ? rep.results : [];
   const failed = results.filter((x) => x.exit === 1 || x.exit === 2).map((x) => String(x.name));
@@ -92,7 +92,9 @@ export async function runGates(run: ProcRunner, command: string, cwd: string, ti
   }
   // Exit 0 with failures listed, or non-zero with none, means the report and code disagree: treat as failed.
   const exit = r.code === 0 && !failed.length ? 0 : r.code === 3 ? 3 : 1;
-  return { tier, exit, failed: exit === 1 && !failed.length ? ['gates-runner'] : failed, didNotRun, evidence,
+  // No failed gate to point at: keep the runner's stderr as evidence; execNode turns this into an error.
+  if (exit === 1 && !failed.length) evidence['gates-runner'] = (r.stderr || r.stdout).slice(-2000);
+  return { tier, exit, failed, didNotRun, evidence,
     weakensGuard: results.some((x) => /guard/i.test(String(x.name)) && x.exit === 1) };
 }
 

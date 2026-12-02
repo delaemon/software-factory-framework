@@ -192,6 +192,11 @@ async function execNode(deps: RunDeps, s: RunState, nodeId: string, attempt: num
     case 'agent': return execAgent(deps, s, nodeId, attempt);
     case 'gates': {
       const g = await deps.gates(node.tier!);
+      // A non-zero exit that names no failed gate leaves the implementer nothing
+      // to fix: stop with the runner's stderr as evidence. docs/LEDGER.md row 8.
+      if ((g.exit === 1 || g.exit === 2) && g.failed.length === 0) {
+        return { outcome: 'error', output: g, reason: `gates_exit_without_failed_gate:${g.exit}` };
+      }
       // CONTRACT exit vocabulary: 3 = did not run, which is never a pass.
       const outcome: Outcome = g.exit === 0 ? 'pass' : g.exit === 3 ? 'error' : 'fail';
       return { outcome, output: g, reason: g.exit === 3 ? 'gates_did_not_run' : g.failed.length ? `failed:${g.failed.join(',')}` : undefined };

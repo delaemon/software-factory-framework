@@ -8,6 +8,8 @@ export type Attrs = Record<string, Attr>;
 
 export interface Spans {
   span<T>(name: string, attrs: Attrs, fn: (set: (a: Attrs) => void) => Promise<T>): Promise<T>;
+  /** W3C traceparent of the active span, for child processes. */
+  traceparent?(): string | undefined;
 }
 
 export const noopSpans: Spans = { span: (_n, _a, fn) => fn(() => {}) };
@@ -33,6 +35,7 @@ export function recordingSpans(): Spans & { spans: RecordedSpan[] } {
 
 interface TracerModule {
   initTracer?: (o: { serviceName: string; resource?: Record<string, Attr> }) => unknown;
+  currentTraceparent?: () => string | undefined;
   withSpan?: <T>(name: string, attrs: Attrs, fn: (span: { setAttributes(a: Attrs): void }) => Promise<T>) => Promise<T>;
   shutdownTracer?: () => Promise<void>;
   costUsd?: (model: string, usage: { input: number; output: number; cacheRead: number; cacheWrite: number }, warn?: (m: string) => void) => number | null;
@@ -57,6 +60,7 @@ export async function otelSpans(resource: Record<string, Attr> = {}): Promise<Sp
   const withSpan = m.withSpan;
   return {
     span: (name, attrs, fn) => withSpan(name, attrs, (s) => fn((a) => s.setAttributes(a))),
+    traceparent: () => { try { return m.currentTraceparent?.(); } catch { return undefined; } },
     shutdown: async () => { try { await m.shutdownTracer?.(); } catch { /* ignore */ } },
   };
 }
