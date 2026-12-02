@@ -1,0 +1,4 @@
+{"type":"run_start","run_id":"20261201T225256Z-f78890","ts":"2026-12-01T22:52:56.073Z","flow":"improve","task":{"id":"improve-20261201T225256Z-f78890","title":"improve run","body":""},"engine":"fake","params":{"flow":"improve","cwd":"/home/user/software-factory-framework","fixture":"/home/user/software-factory-framework/factory/evals/fixtures/fake-improve.json","dry_run":"1"}}
+{"type":"node_start","run_id":"20261201T225256Z-f78890","ts":"2026-12-01T22:52:56.073Z","node":"analyst","role":"analyst","attempt":1,"config_hash":"4ed67649d55cde77"}
+{"type":"node_end","run_id":"20261201T225256Z-f78890","ts":"2026-12-01T22:52:56.544Z","node":"analyst","outcome":"error","reason":"input_missing:analysisReport","cost_usd":0,"next":null,"next_reason":"unhandled_outcome:analyst:error"}
+{"type":"run_end","run_id":"20261201T225256Z-f78890","ts":"2026-12-01T22:52:56.544Z","outcome":"error","reason":"input_missing:analysisReport","cost_usd":0}
