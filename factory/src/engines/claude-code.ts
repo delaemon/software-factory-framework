@@ -22,6 +22,7 @@ export function buildArgs(req: EngineRequest, defaults: { model?: string; maxTur
   if (model) args.push('--model', model);
   if (maxTurns) args.push('--max-turns', String(maxTurns));
   if (req.systemPrompt) args.push('--append-system-prompt', req.systemPrompt);
+  if (req.resumeSessionId) args.push('--resume', req.resumeSessionId);
   if (req.allowedTools && req.allowedTools.length) args.push('--allowedTools', req.allowedTools.join(','));
   // Defence in depth only: the orchestrator re-checks spend after the call (rule 19).
   if (req.budgetUsd !== undefined && req.budgetUsd > 0) args.push('--max-budget-usd', req.budgetUsd.toFixed(4));
@@ -78,25 +79,44 @@ export function parseResult(stdout: string, requestedModel: string): Omit<Engine
 }
 
 export function claudeCodeEngine(opts: ClaudeCodeOptions): Engine {
+  // What `claude -p --resume <id>` prints (stderr, exit 1) when the session is gone.
+  const SESSION_MISSING = /No conversation found with session ID/i;
+  async function attempt(req: EngineRequest): Promise<EngineResult & { sessionMissing?: boolean }> {
+    const model = req.model ?? opts.defaultModel ?? 'default';
+    const args = buildArgs(req, { model: opts.defaultModel, maxTurns: opts.defaultMaxTurns });
+    const proc = await opts.run(opts.bin ?? 'claude', args, {
+      cwd: req.cwd,
+      env: buildEnv(opts.env ?? process.env, req, opts.otelEndpoint),
+      timeoutMs: req.timeoutMs ?? opts.defaultTimeoutMs,
+    });
+    if (proc.timedOut) {
+      return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: 'timeout' };
+    }
+    if (proc.spawnError) {
+      return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: `spawn failed: ${proc.spawnError}` };
+    }
+    const parsed = parseResult(proc.stdout, model);
+    const result: EngineResult & { sessionMissing?: boolean } = { ...parsed, durationMs: proc.durationMs };
+    if (proc.code !== 0 && result.ok) { result.ok = false; result.error = `claude exited ${proc.code}`; }
+    if (proc.code !== 0 && SESSION_MISSING.test(`${proc.stderr}\n${proc.stdout}`)) result.sessionMissing = true;
+    return result;
+  }
   return {
     name: 'claude-code',
     async run(req) {
-      const model = req.model ?? opts.defaultModel ?? 'default';
-      const args = buildArgs(req, { model: opts.defaultModel, maxTurns: opts.defaultMaxTurns });
-      const proc = await opts.run(opts.bin ?? 'claude', args, {
-        cwd: req.cwd,
-        env: buildEnv(opts.env ?? process.env, req, opts.otelEndpoint),
-        timeoutMs: req.timeoutMs ?? opts.defaultTimeoutMs,
-      });
-      if (proc.timedOut) {
-        return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: 'timeout' };
+      let result = await attempt(req);
+      let path: EngineResult['sessionPath'] = req.resumeSessionId ? 'resume' : 'cold';
+      // Only a resume that never started (the session is gone) is retried cold. Any
+      // other failure may have done paid work that a zero cost cannot rule out:
+      // unparseable output also reads as cost 0.
+      if (req.resumeSessionId && !result.ok && result.sessionMissing) {
+        const { resumeSessionId: _drop, ...cold } = req;
+        const second = await attempt(cold);
+        result = { ...second, durationMs: second.durationMs + result.durationMs };
+        delete result.sessionMissing;
+        path = 'cold_fallback';
       }
-      if (proc.spawnError) {
-        return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: `spawn failed: ${proc.spawnError}` };
-      }
-      const parsed = parseResult(proc.stdout, model);
-      const result: EngineResult = { ...parsed, durationMs: proc.durationMs };
-      if (proc.code !== 0 && result.ok) { result.ok = false; result.error = `claude exited ${proc.code}`; }
+      result.sessionPath = path;
       // Rule 19: budget is enforced here, whatever the engine claims it honoured.
       if (req.budgetUsd !== undefined && result.costUsd > req.budgetUsd) {
         result.ok = false; result.error = `budget_exceeded: ${result.costUsd.toFixed(4)} > ${req.budgetUsd.toFixed(4)}`;

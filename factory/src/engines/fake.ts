@@ -45,14 +45,14 @@ function applyEdit(cwd: string, e: FakeEdit) {
   writeFileSync(target, before.replace(e.replace.from, e.replace.to));
 }
 
-export function fakeEngine(fixture: FakeFixture): Engine & { calls: { role: string; prompt: string }[] } {
+export function fakeEngine(fixture: FakeFixture): Engine & { calls: { role: string; prompt: string; resumeSessionId?: string }[] } {
   const consumed = new Set<FakeResponse>();
-  const calls: { role: string; prompt: string }[] = [];
+  const calls: { role: string; prompt: string; resumeSessionId?: string }[] = [];
   return {
     name: 'fake',
     calls,
     async run(req) {
-      calls.push({ role: req.role, prompt: req.prompt });
+      calls.push({ role: req.role, prompt: req.prompt, resumeSessionId: req.resumeSessionId });
       const haystack = `${req.systemPrompt ?? ''}\n${req.prompt}`;
       const matching = (fixture.responses[req.role] ?? []).filter((r) => {
         const m = r.match === undefined ? [] : Array.isArray(r.match) ? r.match : [r.match];
@@ -73,6 +73,7 @@ export function fakeEngine(fixture: FakeFixture): Engine & { calls: { role: stri
         costUsd: pick.costUsd ?? 0,
         error: pick.error,
         sessionId: `fake-${req.role}-${calls.length}`,
+        sessionPath: req.resumeSessionId ? 'resume' : 'cold',
       };
     },
   };
