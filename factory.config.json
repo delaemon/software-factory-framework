@@ -157,7 +157,8 @@
       ".claude"
     ],
     "inputs": {
-      "analysisReport": "reports/analysis-latest.json"
+      "analysisReport": "reports/analysis-latest.json",
+      "missions": "docs/MISSIONS.md"
     },
     "dataBranch": "factory-data",
     "queueLabels": [

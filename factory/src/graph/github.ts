@@ -43,7 +43,7 @@ export async function pickNextIssue(gh: Gh, labels: string[]): Promise<{ number:
   for (const label of labels) {
     const list = await getJson(gh, `repos/{owner}/{repo}/issues?state=open&labels=${encodeURIComponent(label)}&sort=created&direction=asc&per_page=50`);
     const pick = (list as any[]).find((i) => !i.pull_request && !(i.labels ?? []).some((l: any) =>
-      [IN_PROGRESS, 'needs-human'].includes(typeof l === 'string' ? l : l.name)));
+      [IN_PROGRESS, 'needs-human', 'eval-rejected'].includes(typeof l === 'string' ? l : l.name)));
     if (pick) return { number: pick.number, title: pick.title, body: pick.body ?? '' };
   }
   return null;

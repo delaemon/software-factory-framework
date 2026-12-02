@@ -19,6 +19,8 @@ test('pickNextIssue: oldest queued issue that is not a PR, not in progress, not 
       { number: 1, title: 'pr', pull_request: {}, labels: [] },
       { number: 2, title: 'busy', labels: [{ name: 'factory-in-progress' }] },
       { number: 3, title: 'blocked', labels: ['needs-human'] },
+      // An improvement the eval flow rejected is a record, not work (issue #7).
+      { number: 5, title: 'rejected proposal', labels: [{ name: 'factory-queued' }, { name: 'eval-rejected' }] },
       { number: 4, title: 'this one', body: null, labels: [{ name: 'factory-queued' }] },
     ],
   }, calls);
