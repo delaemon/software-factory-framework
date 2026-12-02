@@ -52,6 +52,14 @@ export async function pickNextIssue(gh: Gh, labels: string[]): Promise<{ number:
 export const addLabel = (gh: Gh, n: number, label: string) =>
   write(gh, 'POST', `repos/{owner}/{repo}/issues/${n}/labels`, [['-f', `labels[]=${label}`]], `label #${n} ${label}`);
 
+/** Remove a label; one that is not on the issue (404) counts as removed. */
+export async function removeLabel(gh: Gh, n: number, label: string): Promise<void> {
+  const path = `repos/{owner}/{repo}/issues/${n}/labels/${encodeURIComponent(label)}`;
+  if (gh.dryRun) { gh.print(`[dry-run] unlabel #${n} ${label}: DELETE ${path}`); return; }
+  const r = await gh.api(['api', '-X', 'DELETE', path]);
+  if (r.code !== 0 && !/404|not found/i.test(`${r.stderr}${r.stdout}`)) throw new Error(`unlabel #${n} ${label} failed (gh exit ${r.code}): ${r.stderr.trim().slice(0, 300)}`);
+}
+
 export const comment = (gh: Gh, n: number, body: string) =>
   write(gh, 'POST', `repos/{owner}/{repo}/issues/${n}/comments`, [['-f', `body=${body}`]], `comment on #${n}`);
 
