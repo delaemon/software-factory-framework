@@ -62,6 +62,8 @@ export interface RunState {
   budgetHit: boolean;
   decision?: RouteOutcome;
   history: { node: string; outcome: Outcome }[];
+  /** node id -> last engine session id, rebuilt from node_end events on replay. */
+  sessions: Record<string, string>;
   ended?: { outcome: Outcome; reason?: string };
 }
 
@@ -69,7 +71,7 @@ export interface RunSummary { runId: string; outcome: Outcome; reason?: string; 
 
 function fresh(runId: string, flow: Flow, task: Task, params: Record<string, string>): RunState {
   return { runId, flow: flow.name, task, params, visits: {}, outputs: {}, gates: {}, spend: 0, steps: 0,
-    current: flow.start, budgetHit: false, history: [] };
+    current: flow.start, budgetHit: false, history: [], sessions: {} };
 }
 
 export function applyStart(s: RunState, e: Extract<RunEvent, { type: 'node_start' }>) {
@@ -84,6 +86,7 @@ export function applyEnd(s: RunState, flow: Flow, e: Extract<RunEvent, { type: '
   if (n && kindOf(n) === 'gates' && e.output && n.tier) { s.gates[n.tier] = e.output as GateRun; s.lastGates = e.output as GateRun; }
   if (n && kindOf(n) === 'route' && e.output) s.decision = e.output as RouteOutcome;
   if (e.next_reason?.startsWith('budget_exhausted')) s.budgetHit = true;
+  if (e.session_id) s.sessions[e.node] = e.session_id;
   s.history.push({ node: e.node, outcome: e.outcome });
   s.current = e.next;
   s.pendingReason = e.next_reason;
@@ -177,12 +180,13 @@ async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: nu
   const res = await deps.engine.run({
     role, prompt, cwd: deps.cwd, model: r.model, maxTurns: r.def.maxTurns, budgetUsd: remaining,
     allowedTools: r.def.allowedTools, skill: node.skill, systemPrompt: r.def.body, timeoutMs: deps.limits.timeoutMs,
+    resumeSessionId: role === 'implementer' && attempt > 1 ? s.sessions[nodeId] : undefined,
     attributes: { 'factory.run_id': s.runId, 'factory.node': nodeId, 'factory.flow': deps.flow.name, 'factory.task_id': s.task.id },
   });
-  if (!res.ok) return { outcome: res.error?.startsWith('budget_exceeded') ? 'budget' : 'error', reason: `engine:${res.error ?? 'failed'}`, costUsd: res.costUsd };
+  if (!res.ok) return { outcome: res.error?.startsWith('budget_exceeded') ? 'budget' : 'error', reason: `engine:${res.error ?? 'failed'}`, costUsd: res.costUsd, sessionId: res.sessionId };
   const v = parseVerdict(role, res.text);
-  if (!v.ok) return { outcome: 'error', reason: v.error, costUsd: res.costUsd };
-  return { outcome: v.outcome, output: v.value, reason: v.reason, costUsd: res.costUsd };
+  if (!v.ok) return { outcome: 'error', reason: v.error, costUsd: res.costUsd, sessionId: res.sessionId };
+  return { outcome: v.outcome, output: v.value, reason: v.reason, costUsd: res.costUsd, sessionId: res.sessionId };
 }
 
 async function execNode(deps: RunDeps, s: RunState, nodeId: string, attempt: number): Promise<NodeResult> {
@@ -256,7 +260,7 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       if (s.steps + 1 >= deps.limits.maxSteps && next.to !== null) next = { to: null, reason: `step_cap:${deps.limits.maxSteps}` };
 
       const endEv = { type: 'node_end' as const, run_id: s.runId, ts: deps.now(), node: nodeId, outcome: res.outcome,
-        output: res.output, reason: res.reason, cost_usd: cost, next: next.to, next_reason: next.reason };
+        output: res.output, reason: res.reason, cost_usd: cost, next: next.to, next_reason: next.reason, session_id: res.sessionId };
       deps.log.append(endEv);
       applyEnd(s, flow, endEv);
     }

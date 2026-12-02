@@ -180,6 +180,30 @@
         "find": "async function merge(repo: string, pr: PullJson): Promise<string> {\n",
         "replace": "async function merge(repo: string, pr: PullJson): Promise<string> {\n  if ((await run(\"gh\", [\"pr\", \"merge\", String(pr.number), \"--repo\", repo, \"--auto\", \"--squash\"], process.cwd(), 120_000)).code === 0) return \"auto\";\n",
         "test": "node --test factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "retries-start-cold",
+        "claim": "every implementer retry would start a fresh session and re-read the repository (mission 1)",
+        "file": "factory/src/graph/run.ts",
+        "find": "resumeSessionId: role === 'implementer' && attempt > 1 ? s.sessions[nodeId] : undefined,",
+        "replace": "resumeSessionId: undefined,",
+        "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
+      },
+      {
+        "name": "failed-resume-not-retried-cold",
+        "claim": "a resume that fails before any paid work (session gone) would fail the attempt instead of starting cold",
+        "file": "factory/src/engines/claude-code.ts",
+        "find": "if (req.resumeSessionId && !result.ok && result.sessionMissing) {",
+        "replace": "if (false) {",
+        "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
+      },
+      {
+        "name": "any-failed-resume-reruns-cold",
+        "claim": "a resumed run that crashed after paid work would be run again cold, paying twice and losing the first spend",
+        "file": "factory/src/engines/claude-code.ts",
+        "find": "if (req.resumeSessionId && !result.ok && result.sessionMissing) {",
+        "replace": "if (req.resumeSessionId && !result.ok) {",
+        "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
       }
     ],
     "$mutants": "Verified by hand (workstream A): each applied alone, `npm test --workspace apps/orders` reported a failing test, reverted. Behaviour only: nothing here edits a constant the tests also read. Mutants with a `test` run that suite instead of app.test (factory code the app suite never runs); the go-* ones were each applied alone and killed by it."
