@@ -17,7 +17,7 @@ function setup(opts: { choice?: string; deleteResult?: { code: number; stderr: s
   const git = async (args: string[]) => ({ code: args.join(' ') === 'diff --cached --quiet' ? 1 : 0, stdout: '', stderr: '' });
   const actions = makeActions({
     flow: { nodes: {} } as any, gh, git: git as any, engineName: 'fake', baseBranch: 'main', cwd: '.', branch: 'factory/7-x',
-    decision: () => undefined, evaluate: async () => { throw new Error('unused'); }, proposalsDir: '.', print: () => {},
+    decision: () => undefined, evaluate: async () => { throw new Error('unused'); }, proposalsDir: '.', print: () => {}, queueLabels: ['factory-priority', 'factory-queued'],
   });
   const run = (task: object) => actions.publish({
     runId: 'r1', task: { id: 't', title: 'T', body: '', ...task } as any, node: 'publish', flow: 'change', params: {},
@@ -32,7 +32,9 @@ test('publish: issue run closes the issue and clears stale labels', async () => 
   const { calls, run } = setup();
   assert.equal((await run({ issue: 7 })).outcome, 'pass');
   assert.ok(pullBody(calls).startsWith('body=Closes #7\n\n'));
-  assert.deepEqual(deletes(calls), ['repos/{owner}/{repo}/issues/7/labels/needs-human', 'repos/{owner}/{repo}/issues/7/labels/factory-queued']);
+  // every configured queue label goes, not only factory-queued: a leftover factory-priority would sit on a done issue
+  assert.deepEqual(deletes(calls), ['repos/{owner}/{repo}/issues/7/labels/needs-human',
+    'repos/{owner}/{repo}/issues/7/labels/factory-priority', 'repos/{owner}/{repo}/issues/7/labels/factory-queued']);
 });
 
 test('publish: --task run has no closing keyword and removes no labels', async () => {

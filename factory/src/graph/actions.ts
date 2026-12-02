@@ -24,6 +24,8 @@ export interface ActionEnv {
   evaluate: (role: string, candidateText: string, candidateSource: string) => Promise<EvalVerdict>;
   proposalsDir: string;
   print: (s: string) => void;
+  /** factory.queueLabels: every label that queues an issue (factory-priority included). */
+  queueLabels?: string[];
 }
 
 const summaryOf = (ctx: ActionContext, flow: Flow) => {
@@ -82,7 +84,7 @@ export function makeActions(env: ActionEnv): Record<string, (ctx: ActionContext)
       // Labels from an earlier run of this issue are stale once a PR exists; an ask below re-adds needs-human.
       if (ctx.task.issue && (pr !== null || env.gh.dryRun)) {
         await removeLabel(env.gh, ctx.task.issue, NEEDS_HUMAN);
-        await removeLabel(env.gh, ctx.task.issue, 'factory-queued');
+        for (const l of env.queueLabels ?? ['factory-queued']) await removeLabel(env.gh, ctx.task.issue, l);
       }
       const target = ctx.task.issue ?? pr ?? ctx.task.pr;
       if (ask && target) await askHuman(env, ctx, target);

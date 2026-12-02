@@ -179,7 +179,7 @@ const deps: RunDeps = {
   gates: (tier) => runGates(runProcess, s.gatesCommand, cwd, tier),
   router,
   actions: makeActions({ flow, gh, git, engineName: selection!.name, baseBranch: s.baseBranch, cwd, branch,
-    decision: (id) => decisions.find((d) => d.id === id), evaluate, proposalsDir: join(s.root, '.factory', 'proposals'), print }),
+    decision: (id) => decisions.find((d) => d.id === id), evaluate, queueLabels: s.queueLabels, proposalsDir: join(s.root, '.factory', 'proposals'), print }),
   observe: {
     diff: async () => (isolated && base ? diffAgainst(git, cwd, base) : ''),
     changedPaths: async () => (isolated && base ? changedPaths(git, cwd, base) : []),
