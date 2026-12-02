@@ -110,3 +110,9 @@ test('a base lookup that fails is not_run, never a comparison of the candidate w
   assert.equal(v.verdict, 'not_run');
   assert.match(v.reason, /base branch/);
 });
+
+test('a base that already holds the candidate is not_run: a role compared with itself can only tie', async () => {
+  const v = await evaluateRole('implementer', candidate, 'candidate.md', { evalsDir: EVALS, agentsDir: AGENTS, fake: null, real: null, models: [], baselineText: async () => candidate });
+  assert.equal(v.verdict, 'not_run');
+  assert.match(v.reason, /identical/);
+});

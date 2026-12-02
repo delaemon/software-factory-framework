@@ -46,6 +46,7 @@ export async function evaluateRole(role: string, candidateText: string, candidat
   // With a base lookup, failing it must not fall back to the working tree: in the
   // eval flow that file is the candidate, and the run would compare it with itself.
   if (o.baselineText && fromBase === null) return { verdict: 'not_run', reason: `could not read ${role}.md from the base branch: no baseline to compare against`, scores: {} };
+  if (fromBase !== null && fromBase === candidateText) return { verdict: 'not_run', reason: `${role}.md on the base is identical to the candidate: nothing to compare (was the base taken after the change?)`, scores: {} };
   if (fromBase === null && !existsSync(baselineFile)) return { verdict: 'not_run', reason: `no baseline ${baselineFile}`, scores: {} };
   const arms: Arm[] = [
     { name: 'baseline', text: fromBase ?? readFileSync(baselineFile, 'utf8'), source: fromBase !== null ? `${baselineFile}@base` : baselineFile },
