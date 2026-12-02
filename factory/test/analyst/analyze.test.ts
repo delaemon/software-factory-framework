@@ -243,3 +243,18 @@ test("a failing query or unparseable raw line is exit 1; the rest of the report 
   assert.equal(out2.code, 1, "unparseable raw lines are reported, not ignored");
   assert.equal(out2.report!.headline["runs.real"], 2);
 });
+
+test("gates: spans not parented to a factory.node (standalone/CI runs) are not counted", async () => {
+  const base = await fixtureReport();
+  const ws = workspace();
+  const orphan = (id: string, parent?: string) => ({
+    trace: "A", id, ...(parent ? { parent } : {}), name: "factory.gate", startMs: 5, durMs: 1,
+    attrs: { "factory.gate.name": "typecheck", "factory.gate.exit": 1, "factory.gate.tier": "full" },
+  });
+  writeDataset(ws.cfg.rawDir, ws.cfg.decisionsFile, [orphan("X1"), orphan("X2", "A-run")] as any);
+  const out = await analyze({ cfg: ws.cfg, clock: DAY1, out: quiet });
+  assert.equal(out.code, 0, JSON.stringify(out.report?.errors));
+  assert.deepEqual(rows(out.report!, "gate_failure_rates"), rows(base.report, "gate_failure_rates"));
+  assert.deepEqual(rows(out.report!, "gate_first_failure"), rows(base.report, "gate_first_failure"));
+  assert.equal(out.report!.headline["gate_fail_rate.overall"], base.report.headline["gate_fail_rate.overall"]);
+});

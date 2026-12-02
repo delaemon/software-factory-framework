@@ -9,7 +9,7 @@
 // never reach the caller), and with SFF_TELEMETRY=off nothing is set up and
 // withSpan simply runs its function.
 
-import { trace, SpanStatusCode, type Attributes, type Span, type Tracer } from "@opentelemetry/api";
+import { trace, context, propagation, SpanStatusCode, type Attributes, type Span, type Tracer } from "@opentelemetry/api";
 import { NodeTracerProvider, BatchSpanProcessor, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-node";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -90,6 +90,21 @@ export async function withSpan<T>(
       span.end();
     }
   });
+}
+
+/** W3C traceparent of the active span, to hand to a child process. */
+export function currentTraceparent(): string | undefined {
+  const carrier: Record<string, string> = {};
+  propagation.inject(context.active(), carrier);
+  return carrier.traceparent;
+}
+
+/** Run `fn` with the span named by process.env.TRACEPARENT (if any) as parent. */
+export function withParentFromEnv<T>(fn: () => T): T {
+  const tp = process.env.TRACEPARENT;
+  if (!tp) return fn();
+  const ctx = propagation.extract(context.active(), { traceparent: tp });
+  return context.with(ctx, fn);
 }
 
 /** Flush and stop. Never throws: a missing collector must not fail the caller. */

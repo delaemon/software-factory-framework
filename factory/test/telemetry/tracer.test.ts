@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { startCollector } from "../../src/telemetry/collector.ts";
 import { flattenDirs, type FlatSpan } from "../../src/telemetry/flatten.ts";
-import { initTracer, shutdownTracer, withSpan } from "../../src/telemetry/tracer.ts";
+import { currentTraceparent, initTracer, shutdownTracer, withParentFromEnv, withSpan } from "../../src/telemetry/tracer.ts";
 import { tempDir } from "./helpers.ts";
 
 async function closedPort(): Promise<number> {
@@ -77,4 +77,33 @@ test("SFF_TELEMETRY=off: withSpan still runs its function", async () => {
   } finally {
     delete process.env.SFF_TELEMETRY;
   }
+});
+
+test("withParentFromEnv: a span started under TRACEPARENT joins that trace as a child", async () => {
+  const raw = tempDir();
+  const flat = tempDir();
+  const c = await startCollector({ rawDir: raw });
+  const saved = process.env.TRACEPARENT;
+  try {
+    initTracer({ serviceName: "factory-test", endpoint: c.url, simple: true });
+    let tp: string | undefined;
+    await withSpan("factory.node", {}, () => { tp = currentTraceparent(); });
+    assert.match(tp ?? "", /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/);
+    process.env.TRACEPARENT = tp;
+    await withParentFromEnv(() => withSpan("factory.gate", { "factory.gate.name": "x" }, () => 1));
+    delete process.env.TRACEPARENT;
+    await withParentFromEnv(() => withSpan("factory.gate", { "factory.gate.name": "y" }, () => 1));
+    await shutdownTracer();
+  } finally {
+    if (saved === undefined) delete process.env.TRACEPARENT; else process.env.TRACEPARENT = saved;
+    await c.close();
+  }
+  flattenDirs(raw, flat);
+  const spans = readFileSync(join(flat, "spans.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as FlatSpan);
+  const node = spans.find((s) => s.name === "factory.node")!;
+  const x = spans.find((s) => s.attrs["factory.gate.name"] === "x")!;
+  const y = spans.find((s) => s.attrs["factory.gate.name"] === "y")!;
+  assert.equal(x.parent_span_id, node.span_id);
+  assert.equal(x.trace_id, node.trace_id);
+  assert.equal(y.parent_span_id, null, "no TRACEPARENT: no parent");
 });

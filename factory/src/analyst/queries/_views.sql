@@ -35,7 +35,9 @@ CREATE VIEW gates AS
          a(attrs, 'factory.gate.name') AS gate,
          a(attrs, 'factory.gate.tier') AS tier,
          an(attrs, 'factory.gate.exit')::INTEGER AS exit
-  FROM spans WHERE name = 'factory.gate';
+  FROM spans WHERE name = 'factory.gate'
+    -- only gates a graph node ran; standalone and CI gate runs have no node parent
+    AND parent_span_id IN (SELECT span_id FROM spans WHERE name = 'factory.node');
 
 CREATE VIEW routes AS
   SELECT trace_id, span_id,

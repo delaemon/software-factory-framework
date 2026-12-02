@@ -177,7 +177,7 @@ const evaluate = (role: string, text: string, source: string) => evaluateRole(ro
 
 const deps: RunDeps = {
   flow, engine, engineName: selection!.name, roles,
-  gates: (tier) => runGates(runProcess, s.gatesCommand, cwd, tier),
+  gates: (tier) => runGates(runProcess, s.gatesCommand, cwd, tier, (() => { const tp = spans.traceparent?.(); return tp ? { TRACEPARENT: tp } : undefined; })()),
   router,
   actions: makeActions({ flow, gh, git, engineName: selection!.name, baseBranch: s.baseBranch, cwd, branch,
     decision: (id) => decisions.find((d) => d.id === id), evaluate, queueLabels: s.queueLabels, proposalsDir: join(s.root, '.factory', 'proposals'), print }),
