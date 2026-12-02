@@ -48,11 +48,13 @@ export interface NodeResult {
   output?: unknown;
   reason?: string;
   costUsd?: number;
+  /** Engine session id of an agent node, kept so a retry can resume it. */
+  sessionId?: string;
 }
 
 export type RunEvent =
   | { type: 'run_start'; run_id: string; ts: string; flow: string; task: Task; engine: string; params: Record<string, string> }
   | { type: 'node_start'; run_id: string; ts: string; node: string; role: string; attempt: number; config_hash?: string }
   | { type: 'node_end'; run_id: string; ts: string; node: string; outcome: Outcome; output?: unknown; reason?: string;
-      cost_usd: number; next: string | null; next_reason?: string }
+      cost_usd: number; next: string | null; next_reason?: string; session_id?: string }
   | { type: 'run_end'; run_id: string; ts: string; outcome: Outcome; reason?: string; cost_usd: number };
