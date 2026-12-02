@@ -39,7 +39,7 @@ export interface MergeFacts {
     headRef: string;
     /** ISO time of the head commit; a verdict older than it reviewed different code. */
     headCommittedAt?: string;
-    /** ISO time GitHub first recorded activity (a check run) on the head: when it was pushed, not when it was authored. */
+    /** ISO time GitHub created a check suite for the head on this PR's branch: when it was pushed here, not when it was authored. */
     headSeenAt?: string;
     draft?: boolean;
     state?: string;
@@ -96,7 +96,7 @@ function staleGo(f: MergeFacts): string | null {
   // The commit date is whatever the committer wrote. Without a time GitHub itself
   // recorded, a commit dated before the go but pushed after it is indistinguishable
   // from the one the human looked at — so no recorded push time, no merge.
-  if (!f.pr.headSeenAt) return "GitHub has not recorded when the head was pushed (no check run has started on it), so the go cannot be tied to it: a new answer is needed once CI starts";
+  if (!f.pr.headSeenAt) return "GitHub has not recorded when the head was pushed (no check suite for it on this branch), so the go cannot be tied to it: a new answer is needed once CI starts";
   for (const t of [f.pr.headCommittedAt, f.pr.headSeenAt]) {
     if (t && !(Date.parse(go.at) >= Date.parse(t))) return `go was given at ${go.at}, before the head commit appeared at ${t}: a new answer is needed`;
   }
