@@ -16,7 +16,7 @@ concurrency:
 jobs:
   learn:
     if: >-
-      (contains(github.event.issue.labels.*.name, 'needs-human') || contains(github.event.comment.body, '/factory wrong')) &&
+      contains(github.event.issue.labels.*.name, 'needs-human') &&
       github.event.comment.user.type != 'Bot' &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
@@ -25,7 +25,6 @@ jobs:
       contents: write # push to factory-data
     outputs:
       action: ${{ steps.resolve.outputs.action }}
-      verdict: ${{ steps.resolve.outputs.verdict }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,7 +53,7 @@ jobs:
           node factory/src/router/resolve.ts --from-comment | tee resolve.json
           code=${PIPESTATUS[0]}
           # Plain outputs, not a JSON blob: an empty blob makes fromJSON() fail the job.
-          node -e 'try { const r = JSON.parse(require("fs").readFileSync("resolve.json","utf8").trim().split("\n").at(-1)); console.log("action=" + (r.action ?? "")); console.log("verdict=" + (r.verdict ?? "")); } catch {}' >> "$GITHUB_OUTPUT"
+          node -e 'try { const r = JSON.parse(require("fs").readFileSync("resolve.json","utf8").trim().split("\n").at(-1)); console.log("action=" + (r.action ?? "")); } catch {}' >> "$GITHUB_OUTPUT"
           exit "$code"
         id: resolve
 
@@ -70,18 +69,20 @@ jobs:
           node scripts/factory-data.ts push -m "learn: resolution from #${ISSUE_NUMBER}" decisions
 
   # Acting on the answer. Kept apart from `learn` so that job's permissions stay
-  # as narrow as they were. `/factory needed` changes nothing on the PR.
+  # as narrow as they were. `/factory needed` changes nothing on the PR. A go
+  # given while CI is running is also read back from the comments by
+  # automerge.yml when CI completes (merge-decision.ts: goFromComments).
   proceed:
     needs: learn
     if: >-
       github.event.issue.pull_request &&
-      (needs.learn.outputs.action == 'proceed' || needs.learn.outputs.verdict == 'wrong_auto')
+      needs.learn.outputs.action == 'proceed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write # gh pr ready, merge
-      issues: write # remove label, comment, open the follow-up issue
+      issues: write # remove or restore needs-human, comment
       checks: read
     steps:
       - uses: actions/checkout@v4
@@ -95,11 +96,10 @@ jobs:
       - name: go proceeds — clear needs-human, mark ready, decide the merge pinned to this head
         # A trusted `/factory go` on a factory/* PR. The head SHA is read when this
         # job runs, so merge-decision also requires GitHub's own record of when that
-        # head was pushed (first check run) to predate the comment: a commit pushed
+        # head was pushed to this branch (its check suite) to predate the comment: a commit pushed
         # after the go needs a new answer whatever date it carries. Gates must still
         # be green, and the main ruleset still applies. needs-human comes off only
         # on the way to a merge, and goes back on if the merge is refused.
-        if: ${{ needs.learn.outputs.action == 'proceed' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -111,15 +111,3 @@ jobs:
           case "$ref" in factory/*) ;; *) echo "not a factory PR: $ref"; exit 0 ;; esac
           sha=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
           node factory/src/gates/merge-cli.ts --pr "$PR" --human-go-sha "$sha" --human-go-by "$GO_BY" --human-go-at "$GO_AT" --ignore-check proceed --ignore-check learn
-
-      - name: wrong on a merged PR — open an issue to revert or fix
-        if: ${{ needs.learn.outputs.verdict == 'wrong_auto' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.issue.number }}
-          WHO: ${{ github.event.comment.user.login }}
-        run: |
-          if [ "$(gh pr view "$PR" --json state --jq .state)" = "MERGED" ]; then
-            gh issue create --label factory --title "Revert or fix #$PR (marked wrong by a human)" \
-              --body "@$WHO marked the automatic merge of #$PR as wrong. Revert or fix it."
-          fi

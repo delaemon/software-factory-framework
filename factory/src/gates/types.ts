@@ -54,6 +54,8 @@ export interface Mutant {
   find: string;
   replace: string;
   claim?: string;
+  /** Suite to run instead of app.test (e.g. factory tests for factory code). Its output must still match app.testReportsFailures. */
+  test?: string;
 }
 
 export interface GateContext {

@@ -9,9 +9,12 @@
 // opened the PR): anyone can comment, and a forged "approve" from a stranger
 // must not merge anything.
 //
-// A fourth input, `humanGo`, is a trusted person's `/factory go`. It stands in
-// for the verdict and the human-only policy checks, but only for the head SHA it
-// was given on: a later push needs a new answer. It never overrides CI.
+// A fourth input is a trusted person's `/factory go`: either passed in
+// (`humanGo`, when learn.yml acts on the comment as it arrives) or read from the
+// comments, so a go given while CI was still running is used when CI finishes.
+// It stands in for the verdict and the autonomy policy, but only for a head
+// GitHub saw before the go: a later push needs a new answer. It never overrides
+// CI, and never turns a fake-engine run into a real one.
 //
 // Three answers:
 //   merge        — every condition holds; merge exactly `headSha`
@@ -58,6 +61,8 @@ export interface MergeDecision {
   action: "merge" | "wait" | "needs-human";
   reasons: string[];
   verdict: Verdict | null;
+  /** Whether a human go was in play: `applied` decided this, `stale` was set aside (a new answer is needed). */
+  go?: "applied" | "stale";
 }
 
 const FENCE = /```sff-verdict[^\S\n]*\n([\s\S]*?)\n?```/;
@@ -93,11 +98,33 @@ function staleGo(f: MergeFacts): string | null {
   return null;
 }
 
-export function decide(f: MergeFacts): MergeDecision {
+const COMMAND = /^\/factory\s+(go|proceed|unneeded|needed|stop|hold|wrong|wrong_auto)\b/i;
+
+/**
+ * The latest trusted `/factory …` command in the comments, if it says go. The
+ * command must be the comment's first line, so a factory ask that lists the
+ * options never counts; a later `/factory needed` or `stop` cancels an earlier go.
+ */
+export function goFromComments(comments: PrComment[], trusted: (who: string) => boolean): { by: string; at: string } | null {
+  const cmds = comments
+    .filter((c) => trusted(c.author))
+    .map((c) => ({ c, m: c.body.trim().split("\n")[0].trim().match(COMMAND) }))
+    .filter((x) => x.m)
+    .sort((a, b) => Date.parse(a.c.createdAt) - Date.parse(b.c.createdAt));
+  const last = cmds.at(-1);
+  if (!last || !["go", "proceed", "unneeded"].includes(last.m![1].toLowerCase())) return null;
+  return { by: last.c.author, at: last.c.createdAt };
+}
+
+export function decide(input: MergeFacts): MergeDecision {
+  const trusted = (who: string) => sameUser(who, input.repoOwner) || sameUser(who, input.pr.author);
+  const read = input.humanGo ? null : goFromComments(input.comments, trusted);
+  const f: MergeFacts = read ? { ...input, humanGo: { sha: input.pr.headSha, ...read } } : input;
   const stale = staleGo(f);
-  const d = decideInner(f, f.humanGo !== undefined && stale === null);
-  if (stale && !(f.pr.state && f.pr.state !== "open")) return { ...d, reasons: [...d.reasons, stale] };
-  return d;
+  const applied = f.humanGo !== undefined && stale === null;
+  const d = decideInner(f, applied);
+  if (stale && !(f.pr.state && f.pr.state !== "open")) return { ...d, reasons: [...d.reasons, stale], go: "stale" };
+  return applied ? { ...d, go: "applied" } : d;
 }
 
 function decideInner(f: MergeFacts, goValid: boolean): MergeDecision {
@@ -111,6 +138,10 @@ function decideInner(f: MergeFacts, goValid: boolean): MergeDecision {
   if (f.pr.state && f.pr.state !== "open") return { action: "wait", reasons: [`PR is ${f.pr.state}`], verdict: null };
   if (goValid && f.humanGo) {
     const go = f.humanGo;
+    const pv = latest ? parseVerdict(latest.body) : null;
+    if (pv && typeof pv !== "string" && pv.engine === "fake") {
+      return { action: "needs-human", reasons: ["the review came from the fake engine; a go does not make it a real result"], verdict: pv };
+    }
     const ignored = new Set(f.ignoreChecks ?? []);
     const cs = f.checks.filter((c) => !ignored.has(c.name));
     const bad = cs.filter((c) => c.status === "completed" && !OK_CONCLUSIONS.has(c.conclusion ?? ""));

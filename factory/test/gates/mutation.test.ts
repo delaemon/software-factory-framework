@@ -59,3 +59,15 @@ test("a mutant whose text is gone is MISS (2), and a failing baseline is 2", asy
   assert.equal(base.exit, 2);
   assert.match(base.summary, /fails before any mutation/);
 });
+
+test("a mutant can name its own suite: the app suite misses it, its own suite kills it, and its suite must pass unmutated", async () => {
+  const root = app();
+  write(root, "other.mjs", 'import { unused } from "@x/lib";\nconst fail = unused() === 1 ? 0 : 1;\nconsole.log(`# fail ${fail}`);\nprocess.exit(fail);\n');
+  const m: Mutant = { name: "unused-own-suite", file: "lib/add.mjs", find: "=> 1", replace: "=> 2" };
+  assert.equal((await mutation.run(ctx(root, cfg([m])))).exit, 1, "the app suite alone does not notice");
+  const r = await mutation.run(ctx(root, cfg([{ ...m, test: "node other.mjs" }])));
+  assert.equal(r.exit, 0, r.evidence.join("\n"));
+  const base = await mutation.run(ctx(root, cfg([KILL, { ...m, test: "echo '# fail 1'; exit 1" }])));
+  assert.equal(base.exit, 2);
+  assert.match(base.summary, /fails before any mutation/);
+});

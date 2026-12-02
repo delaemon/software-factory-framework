@@ -12,12 +12,16 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const CLI = join(ROOT, "factory/src/gates/merge-cli.ts");
 const HEAD = "abc1234";
 
-interface Opts { mergeFails?: boolean; checkStartedAt?: string | null }
+interface Opts { mergeFails?: boolean; suite?: { branch: string; at: string } | null; comments?: object[]; checkStatus?: string }
 
 function fakeGh(o: Opts = {}): { bin: string; log: string } {
   const dir = mkdtempSync(join(tmpdir(), "sff-merge-"));
   const log = join(dir, "calls.log");
-  const started = o.checkStartedAt === undefined ? '"2026-12-01T10:01:00Z"' : o.checkStartedAt === null ? "null" : `"${o.checkStartedAt}"`;
+  const suite = o.suite === undefined ? { branch: "factory/7-x", at: "2026-12-01T10:01:00Z" } : o.suite;
+  const suites = suite ? JSON.stringify({ branch: suite.branch, createdAt: suite.at }) : "";
+  const comments = (o.comments ?? []).map((c) => JSON.stringify(c)).join("\n");
+  writeFileSync(join(dir, "comments.jsonl"), comments ? comments + "\n" : "");
+  const check = JSON.stringify({ name: "gates", status: o.checkStatus ?? "completed", conclusion: (o.checkStatus ?? "completed") === "completed" ? "success" : null });
   const pr = JSON.stringify({ number: 7, state: "open", draft: true, user: { login: "owner" }, head: { sha: HEAD, ref: "factory/7-x" },
     labels: [{ name: "factory" }, { name: "needs-human" }], base: { repo: { owner: { login: "owner" } } } });
   writeFileSync(join(dir, "gh"), `#!/bin/sh
@@ -25,8 +29,9 @@ echo "$*" >> "${log}"
 case "$*" in
   "api repos/o/r/pulls/7") echo '${pr}' ;;
   *"pulls/7/files"*) echo '"apps/orders/src/a.ts"' ;;
-  *"issues/7/comments --jq"*) : ;;
-  *"commits/${HEAD}/check-runs"*) echo '{"name":"gates","status":"completed","conclusion":"success","startedAt":${started}}' ;;
+  *"issues/7/comments --jq"*) cat "${dir}/comments.jsonl" ;;
+  *"commits/${HEAD}/check-runs"*) echo '${check}' ;;
+  *"commits/${HEAD}/check-suites"*) echo '${suites}' ;;
   "api repos/o/r/commits/${HEAD}") echo '{"commit":{"committer":{"date":"2026-12-01T10:00:00Z"}}}' ;;
   "api repos/o/r") echo '{"allow_auto_merge":false}' ;;
   *"-X PUT repos/o/r/pulls/7/merge"*) ${o.mergeFails ? 'echo "HTTP 405: Repository rule violations found" >&2; exit 1' : "echo '{\"merged\":true}'"} ;;
@@ -69,7 +74,7 @@ test("go on a different SHA: comments why, leaves the label and draft alone, doe
 });
 
 test("go given before GitHub saw the head (pushed after the go): no merge, the person is told", () => {
-  const { bin, log } = fakeGh({ checkStartedAt: "2026-12-01T13:00:00Z" });
+  const { bin, log } = fakeGh({ suite: { branch: "factory/7-x", at: "2026-12-01T13:00:00Z" } });
   const r = cli(bin, goArgs());
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const c = calls(log);
@@ -99,4 +104,50 @@ test("go arguments are checked before anything touches GitHub", () => {
     assert.match(r.stderr, msg);
     assert.equal(calls(log), "", "gh must not be called");
   }
+});
+
+const goComment = (at: string, body = "/factory go") => ({ author: "owner", body, createdAt: at });
+const verdictComment = (engine: string) => ({ author: "owner", createdAt: "2026-12-01T11:00:00Z",
+  body: "```sff-verdict\n" + JSON.stringify({ verdict: "request_changes", risk: "high", run_id: "r", engine }) + "\n```" });
+
+test("a go given while CI ran is used when CI finishes: automerge's run, with no go arguments, merges", () => {
+  const running = fakeGh({ checkStatus: "in_progress" });
+  const r1 = cli(running.bin, goArgs());
+  assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+  assert.match(calls(running.log), /not merged yet.*It will merge when CI finishes green/s);
+  assert.doesNotMatch(calls(running.log), /pulls\/7\/merge/);
+  // later, workflow_run → merge-cli --pr 7, no go flags: the go comment is in the thread
+  const done = fakeGh({ comments: [goComment("2026-12-01T12:00:00Z")] });
+  const r2 = cli(done.bin, []);
+  assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+  assert.match(calls(done.log), new RegExp(`pulls/7/merge -f merge_method=squash -f sha=${HEAD}`));
+  assert.match(calls(done.log), /labels\/needs-human/, "the read go also clears the ask");
+});
+
+test("a later /factory needed cancels an earlier go; an ask that lists the options is not a go", () => {
+  for (const comments of [
+    [goComment("2026-12-01T12:00:00Z"), goComment("2026-12-01T12:05:00Z", "/factory needed")],
+    [goComment("2026-12-01T12:00:00Z", "**The factory needs a decision**\n\n/factory go\n")],
+  ]) {
+    const { bin, log } = fakeGh({ comments });
+    assert.equal(cli(bin, []).status, 0);
+    assert.doesNotMatch(calls(log), /pulls\/7\/merge|labels\/needs-human/, JSON.stringify(comments));
+  }
+});
+
+test("a go never merges a PR whose review came from the fake engine", () => {
+  const { bin, log } = fakeGh({ comments: [verdictComment("fake")] });
+  assert.equal(cli(bin, goArgs()).status, 0);
+  assert.match(calls(log), /fake engine; a go does not make it a real result/);
+  assert.doesNotMatch(calls(log), /pulls\/7\/merge/);
+  const real = fakeGh({ comments: [verdictComment("claude-code")] });
+  assert.equal(cli(real.bin, goArgs()).status, 0);
+  assert.match(calls(real.log), /pulls\/7\/merge/, "a real request_changes review is what a go overrides");
+});
+
+test("the head was pushed to another branch first: that suite is not this PR's push time, so no merge", () => {
+  const { bin, log } = fakeGh({ suite: { branch: "elsewhere", at: "2026-12-01T10:01:00Z" } });
+  assert.equal(cli(bin, goArgs()).status, 0);
+  assert.match(calls(log), /has not recorded when the head was pushed/);
+  assert.doesNotMatch(calls(log), /pulls\/7\/merge/);
 });

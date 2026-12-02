@@ -39,14 +39,17 @@ async function decideFor(repo: string, n: number, ignore: string[], humanGo?: { 
   }
   const root = findRoot(process.cwd());
   if (!root) throw new ApiError("no factory.config.json: cannot read the autonomy policy");
-  const [files, comments, checks, commit] = await Promise.all([
+  const [files, comments, checks, commit, suites] = await Promise.all([
     ghLines<string>(["--paginate", `repos/${repo}/pulls/${n}/files`, "--jq", ".[] | .filename | @json"]),
     ghLines<PrComment>(["--paginate", `repos/${repo}/issues/${n}/comments`, "--jq", ".[] | {author: .user.login, body: .body, createdAt: .created_at}"]),
-    ghLines<CheckRun & { startedAt: string | null }>(["--paginate", `repos/${repo}/commits/${pr.head.sha}/check-runs`, "--jq", ".check_runs[] | {name, status, conclusion, startedAt: .started_at}"]),
+    ghLines<CheckRun>(["--paginate", `repos/${repo}/commits/${pr.head.sha}/check-runs`, "--jq", ".check_runs[] | {name, status, conclusion}"]),
     ghJson<{ commit: { committer: { date: string } } }>([`repos/${repo}/commits/${pr.head.sha}`]),
+    ghLines<{ branch: string | null; createdAt: string }>(["--paginate", `repos/${repo}/commits/${pr.head.sha}/check-suites`, "--jq", ".check_suites[] | {branch: .head_branch, createdAt: .created_at}"]),
   ]);
-  // GitHub's own record of when the head reached it (checks start on push); the commit date is author-controlled.
-  const seen = checks.map((c) => c.startedAt).filter((t): t is string => !!t).sort()[0];
+  // When this head reached *this branch*, as GitHub recorded it (a check suite is
+  // created on push). The commit date is whatever the committer wrote, and a
+  // suite from another branch says nothing about when this PR got the commit.
+  const seen = suites.filter((x) => x.branch === pr.head.ref).map((x) => x.createdAt).sort()[0];
   const d = decide({
     config: loadConfig(root),
     pr: {
@@ -93,12 +96,17 @@ async function act(repo: string, pr: PullJson, d: MergeDecision, dry: boolean, g
   if (dry) return;
   if (go && d.action !== "merge") {
     // A person answered: always say what happened, never stay silent. The PR is left exactly as it was.
-    const body = [`**\`/factory go\` recorded for ${go.sha} but nothing merged.**`, "", ...d.reasons.map((r) => `- ${r}`)].join("\n");
+    const head = d.action === "wait" && d.go === "applied"
+      ? `**\`/factory go\` recorded for ${go.sha}; not merged yet.** It will merge when CI finishes green, unless the head changes.`
+      : `**\`/factory go\` recorded for ${go.sha} but nothing merged.**`;
+    const body = [head, "", ...d.reasons.map((r) => `- ${r}`)].join("\n");
     await gh(["-X", "POST", `repos/${repo}/issues/${pr.number}/comments`, "-f", `body=${body}`]);
     return;
   }
   if (d.action === "wait") return;
   if (d.action === "merge") {
+    // A go read from the comments (automerge's run after CI) clears the ask too.
+    if (!go && d.go === "applied") go = { sha: pr.head.sha };
     if (go) {
       // Only now that the decision says merge: clear the ask and take the PR out
       // of draft. If anything after this fails (ruleset refuses, head moved), the
