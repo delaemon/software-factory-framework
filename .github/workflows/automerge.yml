@@ -8,12 +8,10 @@
 # BRANCH, never from the PR: a PR must not be able to rewrite the rules that
 # decide whether it merges.
 #
-# Merging: if the repository has "Allow auto-merge" on (allow_auto_merge), the
-# job enables native auto-merge (`gh pr merge --auto --squash
-# --match-head-commit <sha>`), so GitHub itself waits for the required checks
-# (ruleset on main requiring the `gates` check from ci.yml). If the setting is
-# off or enabling fails, it falls back to a direct `PUT pulls/{n}/merge`
-# (squash) pinned to the decided head SHA, so a later push cannot sneak in.
+# Merging: a direct `PUT pulls/{n}/merge` (squash) pinned to the decided head
+# SHA, made only once CI is green. Never native auto-merge: it stays armed
+# across later pushes, so a push after the approval would merge on it
+# (docs/LEDGER.md). The ruleset on main still requires the `gates` check.
 # The path used is written to the job summary.
 #
 # NOTE: a merge made with GITHUB_TOKEN does not trigger the push-to-main CI run

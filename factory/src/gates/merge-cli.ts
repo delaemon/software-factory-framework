@@ -74,26 +74,18 @@ function summary(line: string): void {
 }
 
 /**
- * Prefer native auto-merge when the repository allows it: GitHub then waits
- * for the required checks itself, pinned to the decided head commit. If the
- * setting is off, or enabling fails (e.g. the PR is already mergeable, which
- * GitHub refuses as "clean status"), merge directly with the SHA pinned so a
- * later push cannot sneak in.
+ * Merge exactly the decided head, now, or not at all. Never GitHub's native
+ * auto-merge: `--match-head-commit` is checked only when it is enabled, and it
+ * stays armed across later pushes. PRs #18/#24/#25 conflicted when a person
+ * said go, auto-merge was armed and waited, and the push that resolved the
+ * conflict merged on that earlier go. merge-cli only decides "merge" once CI
+ * is green, so there is nothing for GitHub to wait for: a direct merge pinned
+ * to the SHA fails if the head moved or the PR cannot merge, and the caller
+ * says so (a go puts needs-human back with the reason).
  */
 async function merge(repo: string, pr: PullJson): Promise<string> {
-  let allow = false;
-  try {
-    allow = (await ghJson<{ allow_auto_merge?: boolean }>([`repos/${repo}`])).allow_auto_merge === true;
-  } catch (e) {
-    console.log(`could not read allow_auto_merge (${(e as Error).message}); using a direct merge`);
-  }
-  if (allow) {
-    const r = await run("gh", ["pr", "merge", String(pr.number), "--repo", repo, "--auto", "--squash", "--match-head-commit", pr.head.sha], process.cwd(), 120_000);
-    if (r.code === 0) return `native auto-merge enabled (squash, head ${pr.head.sha})`;
-    console.log(`enabling auto-merge failed, falling back to a direct merge: ${r.output.trim().slice(0, 300)}`);
-  }
   await gh(["-X", "PUT", `repos/${repo}/pulls/${pr.number}/merge`, "-f", "merge_method=squash", "-f", `sha=${pr.head.sha}`]);
-  return `direct PUT pulls/${pr.number}/merge (squash, sha ${pr.head.sha})${allow ? " after auto-merge failed" : " (allow_auto_merge is off)"}`;
+  return `direct PUT pulls/${pr.number}/merge (squash, sha ${pr.head.sha})`;
 }
 
 async function act(repo: string, pr: PullJson, d: MergeDecision, dry: boolean, go?: { sha: string }): Promise<void> {
