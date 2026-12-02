@@ -15,9 +15,12 @@ concurrency:
 
 jobs:
   learn:
+    # performed_via_github_app: the factory posts as the owner's account through an
+    # app, so this is what keeps its own comments from answering its own asks.
     if: >-
       contains(github.event.issue.labels.*.name, 'needs-human') &&
       github.event.comment.user.type != 'Bot' &&
+      github.event.comment.performed_via_github_app == null &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 10

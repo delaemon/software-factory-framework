@@ -67,7 +67,11 @@ test("a mutant can name its own suite: the app suite misses it, its own suite ki
   assert.equal((await mutation.run(ctx(root, cfg([m])))).exit, 1, "the app suite alone does not notice");
   const r = await mutation.run(ctx(root, cfg([{ ...m, test: "node other.mjs" }])));
   assert.equal(r.exit, 0, r.evidence.join("\n"));
-  const base = await mutation.run(ctx(root, cfg([KILL, { ...m, test: "echo '# fail 1'; exit 1" }])));
-  assert.equal(base.exit, 2);
-  assert.match(base.summary, /fails before any mutation/);
+});
+
+test("a mutant's own suite failing before any mutation is could-not-look (2), never a kill", async () => {
+  const r = await mutation.run(ctx(app(), cfg([KILL, { name: "own-red", file: "lib/add.mjs", find: "=> 1", replace: "=> 2", test: "echo '# fail 1'; exit 1" }])));
+  assert.equal(r.exit, 2);
+  assert.match(r.summary, /fails before any mutation \(echo/);
+  assert.doesNotMatch(r.evidence.join("\n"), /killed\s+own-red/);
 });

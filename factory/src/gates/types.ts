@@ -42,6 +42,8 @@ export interface FactoryConfig {
     maxAttempts?: number;
     askBelowConfidence?: number;
     highRiskRequiresHuman?: boolean;
+    /** Checks that must have reported success before a human go merges. Default ["gates"]. */
+    requiredChecks?: string[];
     [k: string]: unknown;
   };
   [k: string]: unknown;

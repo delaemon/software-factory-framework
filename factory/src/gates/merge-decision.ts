@@ -20,9 +20,14 @@
 //   merge        — every condition holds; merge exactly `headSha`
 //   wait         — not decidable yet (no verdict, CI still running); do nothing
 //   needs-human  — a condition failed; label needs-human with the reasons
+import { isPersonAnswer, parseCommand } from "../router/command.ts";
 import type { FactoryConfig } from "./types.ts";
 
-export interface PrComment { author: string; body: string; createdAt: string }
+export interface PrComment {
+  author: string; body: string; createdAt: string;
+  /** author_association, performed_via_github_app slug (null: typed by a person), user.type == Bot. */
+  association?: string; viaApp?: string | null; bot?: boolean;
+}
 export interface CheckRun { name: string; status: string; conclusion: string | null }
 
 export interface MergeFacts {
@@ -98,27 +103,27 @@ function staleGo(f: MergeFacts): string | null {
   return null;
 }
 
-const COMMAND = /^\/factory\s+(go|proceed|unneeded|needed|stop|hold|wrong|wrong_auto)\b/i;
-
 /**
- * The latest trusted `/factory …` command in the comments, if it says go. The
- * command must be the comment's first line, so a factory ask that lists the
- * options never counts; a later `/factory needed` or `stop` cancels an earlier go.
+ * The latest `/factory …` answer a person gave in the comments, if it says go.
+ * Only a person's comment counts (`isPersonAnswer`: trusted association, not a
+ * bot, not posted through an app — the factory's own comments are), parsed by
+ * the same grammar resolve.ts records, so a later `needed`/`stop` on any line
+ * cancels an earlier go.
  */
-export function goFromComments(comments: PrComment[], trusted: (who: string) => boolean): { by: string; at: string } | null {
-  const cmds = comments
-    .filter((c) => trusted(c.author))
-    .map((c) => ({ c, m: c.body.trim().split("\n")[0].trim().match(COMMAND) }))
-    .filter((x) => x.m)
+export function goFromComments(comments: PrComment[]): { by: string; at: string } | null {
+  const answers = comments
+    .filter((c) => isPersonAnswer(c))
+    .map((c) => ({ c, v: parseCommand(c.body) }))
+    .filter((x) => x.v !== null)
     .sort((a, b) => Date.parse(a.c.createdAt) - Date.parse(b.c.createdAt));
-  const last = cmds.at(-1);
-  if (!last || !["go", "proceed", "unneeded"].includes(last.m![1].toLowerCase())) return null;
+  const last = answers.at(-1);
+  if (!last || last.v !== "unneeded") return null;
   return { by: last.c.author, at: last.c.createdAt };
 }
 
 export function decide(input: MergeFacts): MergeDecision {
-  const trusted = (who: string) => sameUser(who, input.repoOwner) || sameUser(who, input.pr.author);
-  const read = input.humanGo ? null : goFromComments(input.comments, trusted);
+  // A go read back from the comments only answers an open ask, as learn.yml's does.
+  const read = input.humanGo || !input.pr.labels.includes("needs-human") ? null : goFromComments(input.comments);
   const f: MergeFacts = read ? { ...input, humanGo: { sha: input.pr.headSha, ...read } } : input;
   const stale = staleGo(f);
   const applied = f.humanGo !== undefined && stale === null;
@@ -147,6 +152,9 @@ function decideInner(f: MergeFacts, goValid: boolean): MergeDecision {
     const bad = cs.filter((c) => c.status === "completed" && !OK_CONCLUSIONS.has(c.conclusion ?? ""));
     if (bad.length) return { action: "needs-human", reasons: [`CI not green: ${bad.map((c) => `${c.name}=${c.conclusion}`).join(", ")}`, "a human go does not override gates"], verdict: null };
     if (cs.length === 0) return { action: "wait", reasons: ["no CI checks have reported on the head commit yet"], verdict: null };
+    // Whatever has reported being green is not enough: the gate checks must be among them.
+    const missing = (f.config.autonomy?.requiredChecks ?? ["gates"]).filter((n) => !cs.some((c) => c.name === n));
+    if (missing.length) return { action: "wait", reasons: [`required check(s) not reported yet: ${missing.join(", ")}`], verdict: null };
     const running = cs.filter((c) => c.status !== "completed");
     if (running.length) return { action: "wait", reasons: [`CI still running: ${running.map((c) => c.name).join(", ")}`], verdict: null };
     return { action: "merge", reasons: [`human go by ${go.by} on ${go.sha} and CI green`], verdict: null };

@@ -12,7 +12,7 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const CLI = join(ROOT, "factory/src/gates/merge-cli.ts");
 const HEAD = "abc1234";
 
-interface Opts { mergeFails?: boolean; suite?: { branch: string; at: string } | null; comments?: object[]; checkStatus?: string }
+interface Opts { labels?: string[]; checkName?: string; mergeFails?: boolean; suite?: { branch: string; at: string } | null; comments?: object[]; checkStatus?: string }
 
 function fakeGh(o: Opts = {}): { bin: string; log: string } {
   const dir = mkdtempSync(join(tmpdir(), "sff-merge-"));
@@ -21,9 +21,9 @@ function fakeGh(o: Opts = {}): { bin: string; log: string } {
   const suites = suite ? JSON.stringify({ branch: suite.branch, createdAt: suite.at }) : "";
   const comments = (o.comments ?? []).map((c) => JSON.stringify(c)).join("\n");
   writeFileSync(join(dir, "comments.jsonl"), comments ? comments + "\n" : "");
-  const check = JSON.stringify({ name: "gates", status: o.checkStatus ?? "completed", conclusion: (o.checkStatus ?? "completed") === "completed" ? "success" : null });
+  const check = JSON.stringify({ name: o.checkName ?? "gates", status: o.checkStatus ?? "completed", conclusion: (o.checkStatus ?? "completed") === "completed" ? "success" : null });
   const pr = JSON.stringify({ number: 7, state: "open", draft: true, user: { login: "owner" }, head: { sha: HEAD, ref: "factory/7-x" },
-    labels: [{ name: "factory" }, { name: "needs-human" }], base: { repo: { owner: { login: "owner" } } } });
+    labels: (o.labels ?? ["factory", "needs-human"]).map((name) => ({ name })), base: { repo: { owner: { login: "owner" } } } });
   writeFileSync(join(dir, "gh"), `#!/bin/sh
 echo "$*" >> "${log}"
 case "$*" in
@@ -106,8 +106,11 @@ test("go arguments are checked before anything touches GitHub", () => {
   }
 });
 
-const goComment = (at: string, body = "/factory go") => ({ author: "owner", body, createdAt: at });
+// What GitHub reports for a person typing on github.com, and for the factory posting through its app.
+const person = { association: "OWNER", viaApp: null, bot: false };
+const goComment = (at: string, body = "/factory go", who: object = person) => ({ author: "owner", body, createdAt: at, ...who });
 const verdictComment = (engine: string) => ({ author: "owner", createdAt: "2026-12-01T11:00:00Z",
+  association: "OWNER", viaApp: "claude", bot: false,
   body: "```sff-verdict\n" + JSON.stringify({ verdict: "request_changes", risk: "high", run_id: "r", engine }) + "\n```" });
 
 test("a go given while CI ran is used when CI finishes: automerge's run, with no go arguments, merges", () => {
@@ -124,10 +127,15 @@ test("a go given while CI ran is used when CI finishes: automerge's run, with no
   assert.match(calls(done.log), /labels\/needs-human/, "the read go also clears the ask");
 });
 
-test("a later /factory needed cancels an earlier go; an ask that lists the options is not a go", () => {
+test("only a person's go counts, and a later answer on any line cancels it", () => {
   for (const comments of [
     [goComment("2026-12-01T12:00:00Z"), goComment("2026-12-01T12:05:00Z", "/factory needed")],
-    [goComment("2026-12-01T12:00:00Z", "**The factory needs a decision**\n\n/factory go\n")],
+    [goComment("2026-12-01T12:00:00Z"), goComment("2026-12-01T12:05:00Z", "hmm, on second thought\n/factory stop")],
+    // the factory posts as the owner's account, through an app: never its own go
+    [goComment("2026-12-01T12:00:00Z", "/factory go", { association: "OWNER", viaApp: "claude", bot: false })],
+    [goComment("2026-12-01T12:00:00Z", "/factory go", { association: "NONE", viaApp: null, bot: false })],
+    [goComment("2026-12-01T12:00:00Z", "/factory go", { association: "OWNER", viaApp: null, bot: true })],
+    [goComment("2026-12-01T12:00:00Z", "/factory go", { association: "OWNER" })], // fields unknown: not a person
   ]) {
     const { bin, log } = fakeGh({ comments });
     assert.equal(cli(bin, []).status, 0);
@@ -149,5 +157,18 @@ test("the head was pushed to another branch first: that suite is not this PR's p
   const { bin, log } = fakeGh({ suite: { branch: "elsewhere", at: "2026-12-01T10:01:00Z" } });
   assert.equal(cli(bin, goArgs()).status, 0);
   assert.match(calls(log), /has not recorded when the head was pushed/);
+  assert.doesNotMatch(calls(log), /pulls\/7\/merge/);
+});
+
+test("a go read from comments answers an open ask only: without needs-human it is not used", () => {
+  const { bin, log } = fakeGh({ comments: [goComment("2026-12-01T12:00:00Z")], labels: ["factory"] });
+  assert.equal(cli(bin, []).status, 0);
+  assert.doesNotMatch(calls(log), /pulls\/7\/merge/);
+});
+
+test("a go waits for the gate check itself, not whatever check reported first", () => {
+  const { bin, log } = fakeGh({ checkName: "lint" });
+  assert.equal(cli(bin, goArgs()).status, 0);
+  assert.match(calls(log), /required check\(s\) not reported yet: gates/);
   assert.doesNotMatch(calls(log), /pulls\/7\/merge/);
 });

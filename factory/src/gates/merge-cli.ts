@@ -41,7 +41,7 @@ async function decideFor(repo: string, n: number, ignore: string[], humanGo?: { 
   if (!root) throw new ApiError("no factory.config.json: cannot read the autonomy policy");
   const [files, comments, checks, commit, suites] = await Promise.all([
     ghLines<string>(["--paginate", `repos/${repo}/pulls/${n}/files`, "--jq", ".[] | .filename | @json"]),
-    ghLines<PrComment>(["--paginate", `repos/${repo}/issues/${n}/comments`, "--jq", ".[] | {author: .user.login, body: .body, createdAt: .created_at}"]),
+    ghLines<PrComment>(["--paginate", `repos/${repo}/issues/${n}/comments`, "--jq", ".[] | {author: .user.login, body: .body, createdAt: .created_at, association: .author_association, viaApp: (.performed_via_github_app.slug // null), bot: (.user.type == \"Bot\")}"]),
     ghLines<CheckRun>(["--paginate", `repos/${repo}/commits/${pr.head.sha}/check-runs`, "--jq", ".check_runs[] | {name, status, conclusion}"]),
     ghJson<{ commit: { committer: { date: string } } }>([`repos/${repo}/commits/${pr.head.sha}`]),
     ghLines<{ branch: string | null; createdAt: string }>(["--paginate", `repos/${repo}/commits/${pr.head.sha}/check-suites`, "--jq", ".check_suites[] | {branch: .head_branch, createdAt: .created_at}"]),

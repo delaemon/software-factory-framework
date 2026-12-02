@@ -113,8 +113,8 @@
         "name": "go-later-needed-ignored",
         "claim": "a /factory needed posted after a go would not cancel it",
         "file": "factory/src/gates/merge-decision.ts",
-        "find": "const last = cmds.at(-1);",
-        "replace": "const last = cmds.find((x) => /go|proceed|unneeded/i.test(x.m![1]));",
+        "find": "const last = answers.at(-1);",
+        "replace": "const last = answers.find((x) => x.v === \"unneeded\");",
         "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
       },
       {
@@ -123,6 +123,30 @@
         "file": "factory/src/gates/merge-cli.ts",
         "find": "await gh([\"-X\", \"POST\", `repos/${repo}/issues/${pr.number}/labels`, \"-f\", \"labels[]=needs-human\"]).catch(() => undefined);",
         "replace": ";",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-from-the-factory-itself",
+        "claim": "the factory, posting as the owner through its app, could approve its own high-risk PR with a /factory go",
+        "file": "factory/src/router/command.ts",
+        "find": "return c.viaApp === null && ",
+        "replace": "return ",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-read-without-open-ask",
+        "claim": "an old go in the thread would merge a PR nobody was asked about",
+        "file": "factory/src/gates/merge-decision.ts",
+        "find": "input.humanGo || !input.pr.labels.includes(\"needs-human\") ? null",
+        "replace": "input.humanGo ? null",
+        "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
+      },
+      {
+        "name": "go-before-gate-check",
+        "claim": "a go would merge as soon as any fast check is green, before the gates check exists",
+        "file": "factory/src/gates/merge-decision.ts",
+        "find": "if (missing.length) return",
+        "replace": "if (false) return",
         "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
       }
     ],
