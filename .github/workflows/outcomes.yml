@@ -1,0 +1,45 @@
+# Daily: resolve router decisions from observable outcomes (reverts, hot-fixes,
+# human code fixes after exhausted attempts), recompute the policy, push to factory-data.
+name: outcomes
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: factory-data
+  cancel-in-progress: false
+
+jobs:
+  outcomes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: pull the decision log from factory-data
+        run: node scripts/factory-data.ts pull decisions
+      - name: resolve from outcomes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node factory/src/router/outcomes.shell.ts
+      - name: recompute the router policy
+        run: node factory/src/router/learn.ts
+      - name: commit decisions to factory-data
+        run: |
+          git config user.name factory-bot
+          git config user.email factory-bot@users.noreply.github.com
+          node scripts/factory-data.ts push -m "outcomes: resolve decisions from observed results" decisions
