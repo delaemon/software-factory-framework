@@ -42,6 +42,8 @@ export interface FactoryConfig {
     maxAttempts?: number;
     askBelowConfidence?: number;
     highRiskRequiresHuman?: boolean;
+    /** Checks that must have reported success before a human go merges. Default ["gates"]. */
+    requiredChecks?: string[];
     [k: string]: unknown;
   };
   [k: string]: unknown;
@@ -54,6 +56,8 @@ export interface Mutant {
   find: string;
   replace: string;
   claim?: string;
+  /** Suite to run instead of app.test (e.g. factory tests for factory code). Its output must still match app.testReportsFailures. */
+  test?: string;
 }
 
 export interface GateContext {

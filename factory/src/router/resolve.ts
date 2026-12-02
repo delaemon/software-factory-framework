@@ -20,16 +20,8 @@ import { parseDecisions } from './decide.ts';
 
 export type Verdict = Resolution['verdict'];
 
-export function parseCommand(body: string): Verdict | null {
-  const m = body.match(/^\s*\/factory\s+(go|proceed|unneeded|needed|stop|hold|wrong|wrong_auto)\b/im);
-  if (!m) return null;
-  const w = m[1].toLowerCase();
-  if (w === 'go' || w === 'proceed' || w === 'unneeded') return 'unneeded';
-  if (w === 'wrong' || w === 'wrong_auto') return 'wrong_auto';
-  return 'needed';
-}
-
-export const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+export { parseCommand, TRUSTED_ASSOCIATIONS } from './command.ts';
+import { parseCommand, TRUSTED_ASSOCIATIONS } from './command.ts';
 
 /** Which decision a comment on issue/PR `n` answers. */
 export function findTarget(decisions: DecisionRecord[], n: number, verdict: Verdict): DecisionRecord | null {

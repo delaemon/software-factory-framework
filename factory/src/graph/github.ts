@@ -33,9 +33,9 @@ export async function getIssueTask(gh: Gh, n: number): Promise<Task> {
   return { id: `issue-${n}`, title: i.title ?? `Issue ${n}`, body: i.body ?? '', issue: n };
 }
 
-export async function getPrTask(gh: Gh, n: number): Promise<Task & { head: string; base: string }> {
+export async function getPrTask(gh: Gh, n: number): Promise<Task & { head: string; base: string; headSha?: string }> {
   const p = await getJson(gh, `repos/{owner}/{repo}/pulls/${n}`);
-  return { id: `pr-${n}`, title: p.title ?? `PR ${n}`, body: p.body ?? '', pr: n, head: p.head?.ref ?? '', base: p.base?.ref ?? '' };
+  return { id: `pr-${n}`, title: p.title ?? `PR ${n}`, body: p.body ?? '', pr: n, head: p.head?.ref ?? '', base: p.base?.ref ?? '', headSha: p.head?.sha };
 }
 
 /** Oldest open issue with a queue label, not in progress, not waiting on a human. */
