@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseFlow, pickNext } from '../../src/graph/flow.ts';
+import { parseFlow, pickNext, gateFingerprint, repeatsGateFailure } from '../../src/graph/flow.ts';
 import { parseRole } from '../../src/graph/roles.ts';
 import { REPO, loadRepoFlow } from './helpers.ts';
 
@@ -59,4 +59,24 @@ test('role frontmatter keeps tool patterns with commas intact', () => {
   assert.equal(r.maxTurns, 4);
   assert.equal(r.body, 'body here');
   assert.throws(() => parseRole('no frontmatter'));
+});
+
+test('gate fingerprint ignores order, timings and ids but not gate names or detail lines', () => {
+  const g = (failed: string[], evidence: Record<string, string>) => ({ tier: 'quick' as const, exit: 1, failed, didNotRun: [], evidence, weakensGuard: false });
+  const a = g(['tests', 'lint'], { tests: '3 failed (exit 1)\nnot ok x in 120ms\nnot ok y', lint: 'Bad  thing' });
+  const b = g(['lint', 'tests'], { tests: '3 failed (exit 1)\nnot ok y\nnot ok x in 98ms', lint: 'bad thing' });
+  assert.equal(gateFingerprint(a), gateFingerprint(b));
+  assert.equal(repeatsGateFailure(a, b), true);
+  assert.equal(repeatsGateFailure(a, g(['tests'], { tests: '3 failed (exit 1)\nnot ok x in 120ms\nnot ok y' })), false);
+  assert.equal(repeatsGateFailure(a, g(['tests', 'lint'], { tests: '3 failed (exit 1)\ntimeout', lint: 'bad thing' })), false);
+  assert.equal(repeatsGateFailure(undefined, a), false);
+  assert.equal(repeatsGateFailure(g([], {}), g([], {})), false);
+});
+
+test('same templated summary with different detail lines is a different failure', () => {
+  const g = (ev: string) => ({ tier: 'quick' as const, exit: 1, failed: ['typecheck'], didNotRun: [], evidence: { typecheck: ev }, weakensGuard: false });
+  assert.equal(repeatsGateFailure(g('3 type error(s) (exit 2)\na.ts(1,1): TS2322'), g('1 type error(s) (exit 2)\nb.ts(2,2): TS2339')), false);
+  assert.equal(repeatsGateFailure(g('3 type error(s) (exit 2)\na.ts(1,1): TS2322'), g('3 type error(s) (exit 2)\na.ts(1,1): TS2322')), true);
+  // no detail lines: the summary decides, counts included
+  assert.equal(repeatsGateFailure(g('3 type error(s) (exit 2)'), g('1 type error(s) (exit 2)')), false);
 });

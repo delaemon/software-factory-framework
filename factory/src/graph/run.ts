@@ -11,7 +11,7 @@ import type { RoleDef } from './roles.ts';
 import type { Flow, GateRun, NodeResult, Outcome, RunEvent, Task, Tier } from './types.ts';
 import type { RouteFeatures, Risk } from '../router/route.ts';
 import { maxRisk } from '../router/route.ts';
-import { kindOf, pickNext, routeNodeOf } from './flow.ts';
+import { kindOf, pickNext, repeatsGateFailure, routeNodeOf } from './flow.ts';
 import { parseVerdict } from './verdict.ts';
 import { buildPrompt } from './prompt.ts';
 
@@ -249,6 +249,11 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       const visitsNow = { ...s.visits };
       let next = pickNext(flow, nodeId, res.outcome, visitsNow);
       const pastRoute = !!routeNode && (s.visits[routeNode] ?? 0) > 0;
+      // Ledger row 6: the same gate failure twice in a row will not be fixed by another attempt.
+      if (kindOf(node) === 'gates' && res.outcome === 'fail' && next.to && next.to !== routeNode
+        && repeatsGateFailure(s.outputs[nodeId]?.output as GateRun | undefined, res.output as GateRun)) {
+        next = routeNode && !pastRoute ? { to: routeNode, reason: 'repeated_gate_failure' } : { to: null, reason: 'repeated_gate_failure' };
+      }
       // Rule 19: the global spend cap diverts to the router (which must ask).
       if (spendAfter >= deps.limits.budgetUsd && kindOf(node) === 'agent' && !pastRoute && next.to !== null) {
         next = routeNode && nodeId !== routeNode ? { to: routeNode, reason: 'budget_exhausted' } : { to: null, reason: 'budget_exhausted' };

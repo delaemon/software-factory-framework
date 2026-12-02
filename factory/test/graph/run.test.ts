@@ -20,7 +20,7 @@ test('happy path runs every node in order and auto-routes', async () => {
 });
 
 test('failing quick gates loop back to implement, then continue once green', async () => {
-  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []) });
+  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : [], { evidence: { typecheck: `typecheck broke in ${'ab'[n - 1]}.ts` } }) });
   const s = await runFlow(h.deps, { runId: 'r2', task });
   assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
   assert.equal(s.outcome, 'pass');
@@ -32,12 +32,36 @@ test('failing quick gates loop back to implement, then continue once green', asy
 });
 
 test('attempt cap: gates that never pass route with attempts_exhausted after 3 implements', async () => {
-  const h = harness({ gates: (tier) => gate(tier, ['tests']) });
+  // Evidence differs per attempt: an identical failure would stop at attempt 2 (repeated_gate_failure).
+  const h = harness({ gates: (tier, n) => gate(tier, ['tests'], { evidence: { tests: `assertion ${'abcdefg'[n]}` } }) });
   const s = await runFlow(h.deps, { runId: 'r3', task });
   assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
   assert.ok(!nodesRun(h.events).includes('qa'), 'never reaches qa');
   assert.equal(h.features[0].reason_in, 'attempts_exhausted:implement');
   assert.equal(s.outcome, 'ask');
+});
+
+test('identical quick-gate failure twice routes with repeated_gate_failure', async () => {
+  const h = harness({ gates: (tier, n) => gate(tier, ['tests'], { evidence: { tests: `3 tests failed in ${100 + n}ms` } }) });
+  const s = await runFlow(h.deps, { runId: 'r3b', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 2);
+  assert.ok(!nodesRun(h.events).includes('qa'));
+  assert.equal(h.features[0].reason_in, 'repeated_gate_failure');
+  assert.equal(s.outcome, 'ask');
+});
+
+test('real-shaped summaries with different detail lines still retry', async () => {
+  const h = harness({ gates: (tier, n) => gate(tier, n <= 2 ? ['typecheck'] : [], { evidence: { typecheck: `${4 - n} type error(s) (exit 2)\nfile${n}.ts(1,1): TS2322` } }) });
+  const s = await runFlow(h.deps, { runId: 'r3d', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
+  assert.equal(s.outcome, 'pass');
+});
+
+test('a different failure on the second attempt still retries', async () => {
+  const h = harness({ gates: (tier, n) => gate(tier, n === 1 ? ['tests'] : n === 2 ? ['typecheck'] : []) });
+  const s = await runFlow(h.deps, { runId: 'r3c', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
+  assert.equal(s.outcome, 'pass');
 });
 
 test('global spend cap diverts to route and the run outcome is budget', async () => {
@@ -109,7 +133,8 @@ test('resume continues from the event log and re-runs only the node that was ope
 });
 
 test('resume keeps attempt counts, so the cap still holds across a crash', async () => {
-  const always = (tier: any) => gate(tier, ['tests']);
+  let calls = 0; // shared across both harnesses so evidence never repeats
+  const always = (tier: any) => gate(tier, ['tests'], { evidence: { tests: `assertion ${'abcdefghij'[calls++]}` } });
   const full = harness({ gates: always });
   await runFlow(full.deps, { runId: 'r9', task });
   const second = full.events.findIndex((e, i) => e.type === 'node_start' && e.node === 'implement' && full.events.slice(0, i).some((x) => x.type === 'node_start' && x.node === 'implement'));

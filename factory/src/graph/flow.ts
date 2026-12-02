@@ -1,5 +1,5 @@
 // Flow loading and edge selection. Pure.
-import type { Flow, FlowNode, NodeKind, Outcome } from './types.ts';
+import type { Flow, FlowNode, GateRun, NodeKind, Outcome } from './types.ts';
 import { OUTCOMES } from './types.ts';
 
 export function kindOf(n: FlowNode): NodeKind {
@@ -34,6 +34,29 @@ export function parseFlow(text: string, source = 'flow'): Flow {
 
 export function routeNodeOf(flow: Flow): string | null {
   return Object.entries(flow.nodes).find(([, n]) => kindOf(n) === 'route')?.[0] ?? null;
+}
+
+/**
+ * Stable identity of a failing gates result: failed gate names (sorted), each
+ * with its evidence detail lines, normalised so timings and ids do not make an
+ * identical failure look new. Line 1 is the gate's templated summary ("N type
+ * error(s)"), which matches for any two failures of one gate, so identity is
+ * the detail lines; the summary (counts kept) only stands in when there are
+ * none. '' when nothing failed.
+ */
+export function gateFingerprint(g: GateRun): string {
+  const clean = (l: string) => l.toLowerCase().replace(/\b\d+(\.\d+)?\s*(ms|s|sec|seconds)\b/g, 'T').replace(/[0-9a-f]{7,}/g, 'H').replace(/\s+/g, ' ').trim();
+  return [...g.failed].sort().map((name) => {
+    const lines = (g.evidence?.[name] ?? '').split('\n').filter((l) => l.trim() !== '');
+    const detail = (lines.length > 1 ? lines.slice(1) : lines).map(clean);
+    return `${name}:${[...new Set(detail)].sort().join('\n')}`;
+  }).join('|');
+}
+
+/** True only when both runs failed and failed identically (ledger row 6). */
+export function repeatsGateFailure(prev: GateRun | undefined, cur: GateRun): boolean {
+  if (!prev || !prev.failed?.length || !cur.failed?.length) return false;
+  return gateFingerprint(prev) === gateFingerprint(cur);
 }
 
 export interface Next { to: string | null; reason?: string }

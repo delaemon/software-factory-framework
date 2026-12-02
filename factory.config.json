@@ -86,6 +86,14 @@
         "replace": "true"
       },
       {
+        "name": "repeated-gate-failure-never-detected",
+        "claim": "an identical gate failure would be retried until attempts ran out, spending tokens on a failure the implementer cannot fix",
+        "file": "factory/src/graph/flow.ts",
+        "find": "return gateFingerprint(prev) === gateFingerprint(cur);",
+        "replace": "return false;",
+        "test": "node --test factory/test/graph/flow.test.ts factory/test/graph/run.test.ts"
+      },
+      {
         "name": "go-ignores-head-sha",
         "claim": "a /factory go given on one commit would merge whatever was pushed after it",
         "file": "factory/src/gates/merge-decision.ts",
