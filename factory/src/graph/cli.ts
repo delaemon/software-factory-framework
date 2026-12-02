@@ -132,7 +132,8 @@ if (!resumeEvents) {
     await prepareWorkspace(runProcess, cwd, s.workspaceInstall).catch((e) => fail((e as Error).message, 2));
   } else if (flowName === 'review' && task!.pr) {
     const dir = join(s.worktreesDir, runId);
-    if (ghToken && await addPrWorktree(git, s.root, dir, task!.pr)) {
+    const headSha = (task! as { headSha?: string }).headSha;
+    if (ghToken && await addPrWorktree(git, s.root, dir, task!.pr, headSha).catch((e) => fail((e as Error).message, 2))) {
       cwd = dir;
       await prepareWorkspace(runProcess, cwd, s.workspaceInstall).catch((e) => fail((e as Error).message, 2));
     }
