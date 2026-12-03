@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { analyze } from "../../src/analyst/cli.ts";
 import type { Report, Row } from "../../src/analyst/analyze.ts";
-import { workspace } from "../telemetry/helpers.ts";
-import { writeDataset } from "./dataset.ts";
+import { workspace, tracesRequest, writeRaw } from "../telemetry/helpers.ts";
+import { writeDataset, r2 } from "./dataset.ts";
 
 const DAY1 = { now: () => Date.UTC(2026, 10, 30, 12) };
 const DAY2 = { now: () => Date.UTC(2026, 11, 1, 12) };
@@ -63,11 +63,15 @@ test("cost: real spend sums priced calls only; unpriced counted, fake excluded",
   assert.equal(report.pricing_verified, false);
 
   const c = rows(report, "cost_by_role_model_skill_engine");
-  const sonnet = find(c, { role: "implementer", model: "claude-sonnet-5-5", engine: "claude-code" });
-  assert.equal(sonnet.calls, 2);
-  assert.equal(sonnet.cost_usd, 0.12);
-  assert.equal(sonnet.cache_read_tokens, 10000);
-  assert.equal(sonnet.work_tokens, 3400);
+  const cold = find(c, { role: "implementer", model: "claude-sonnet-5-5", engine: "claude-code", session_path: "cold", attempt: 1 });
+  assert.equal(cold.calls, 1);
+  assert.equal(cold.cost_usd, 0.05);
+  const resumed = find(c, { role: "implementer", model: "claude-sonnet-5-5", engine: "claude-code", session_path: "resume", attempt: 2 });
+  assert.equal(resumed.calls, 1);
+  assert.equal(resumed.cost_usd, 0.07);
+  assert.equal(resumed.cache_read_tokens, 5000);
+  assert.equal(resumed.work_tokens, 1700);
+  assert.equal(report.headline["implementer.resume_share"], 1, "the only real implementer retry resumed; fake excluded");
   const mystery = find(c, { model: "claude-mystery-9" });
   assert.equal(mystery.cost_usd, null, "an unpriced model's cost is null, not 0");
   assert.equal(mystery.unpriced_calls, 1);
@@ -242,4 +246,29 @@ test("a failing query or unparseable raw line is exit 1; the rest of the report 
   const out2 = await analyze({ cfg: ws2.cfg, clock: DAY1, out: quiet });
   assert.equal(out2.code, 1, "unparseable raw lines are reported, not ignored");
   assert.equal(out2.report!.headline["runs.real"], 2);
+});
+
+test("resume_share counts a cold_fallback retry against resume; null when there are no retries", async () => {
+  const ws = workspace();
+  writeDataset(ws.cfg.rawDir, ws.cfg.decisionsFile, [
+    { trace: "A", id: "A-imp3", parent: "A-run", name: "factory.node", startMs: 900, durMs: 10,
+      attrs: { "factory.node": "implement", "factory.role": "implementer", "factory.attempt": 3, "factory.outcome": "pass" } },
+    { trace: "A", id: "A-imp3-ai", parent: "A-imp3", name: "gen_ai.invoke_agent", startMs: 1, durMs: 1,
+      attrs: { "gen_ai.request.model": "claude-sonnet-5-5", "factory.role": "implementer", "factory.engine": "claude-code", "factory.session_path": "cold_fallback" } },
+  ]);
+  const out = await analyze({ cfg: ws.cfg, clock: DAY1, out: quiet });
+  assert.equal(out.report!.headline["implementer.resume_share"], 0.5);
+  const c = rows(out.report!, "cost_by_role_model_skill_engine");
+  assert.equal(find(c, { session_path: "cold_fallback", attempt: 3 }).calls, 1);
+
+  const ws2 = workspace();
+  writeRaw(ws2.cfg.rawDir, "traces-20261130.jsonl", [tracesRequest("factory", r2())]);
+  const out2 = await analyze({ cfg: ws2.cfg, clock: DAY1, out: quiet });
+  assert.equal(out2.report!.headline["implementer.resume_share"], null);
+});
+
+test("claude_code_usage carries session_path and attempt columns", async () => {
+  const { report } = await fixtureReport();
+  const cc = rows(report, "claude_code_usage");
+  assert.ok("session_path" in cc[0] && "attempt" in cc[0]);
 });

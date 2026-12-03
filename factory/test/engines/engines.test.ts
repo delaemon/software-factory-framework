@@ -58,6 +58,15 @@ test('buildEnv enables telemetry and attributes the run without clobbering exist
   assert.match(env.OTEL_RESOURCE_ATTRIBUTES!, /factory\.task_id=issue-3/);
 });
 
+test('buildEnv tags the session path so Claude Code events can be split resume vs cold', () => {
+  const cold = buildEnv({}, { role: 'implementer', prompt: '', cwd: '.' });
+  assert.match(cold.OTEL_RESOURCE_ATTRIBUTES!, /factory\.session_path=cold/);
+  const resumed = buildEnv({}, { role: 'implementer', prompt: '', cwd: '.', resumeSessionId: 's1' });
+  assert.match(resumed.OTEL_RESOURCE_ATTRIBUTES!, /factory\.session_path=resume/);
+  const fb = buildEnv({}, { role: 'implementer', prompt: '', cwd: '.', attributes: { 'factory.session_path': 'cold_fallback' } });
+  assert.match(fb.OTEL_RESOURCE_ATTRIBUTES!, /factory\.session_path=cold_fallback/);
+});
+
 const stub = (stdout: string, extra: Partial<Awaited<ReturnType<ProcRunner>>> = {}): ProcRunner & { last?: any } => {
   const f: any = async (cmd: string, args: string[], opts: any) => { f.last = { cmd, args, opts }; return { code: 0, stdout, stderr: '', durationMs: 5, timedOut: false, ...extra }; };
   return f;
@@ -92,14 +101,18 @@ test('buildArgs adds --resume only when a session id is given', () => {
 
 test('claude engine: resume path, and a free failed resume falls back cold exactly once', async () => {
   const calls: string[][] = [];
-  const run: ProcRunner = async (_c, args) => {
+  const envs: NodeJS.ProcessEnv[] = [];
+  const run: ProcRunner = async (_c, args, o: any) => {
     calls.push(args);
+    envs.push(o.env);
     if (args.includes('--resume')) return { code: 1, stdout: '', stderr: 'No conversation found with session ID: old', durationMs: 3, timedOut: false };
     return { code: 0, stdout: SAMPLE, stderr: '', durationMs: 5, timedOut: false };
   };
   const fb = await claudeCodeEngine({ run }).run({ role: 'r', prompt: 'p', cwd: '.', resumeSessionId: 'old' });
   assert.equal(fb.ok, true);
   assert.equal(fb.sessionPath, 'cold_fallback');
+  assert.match(String(envs[1].OTEL_RESOURCE_ATTRIBUTES), /factory\.session_path=cold_fallback/);
+  assert.match(String(envs[0].OTEL_RESOURCE_ATTRIBUTES), /factory\.session_path=resume/);
   assert.equal(calls.length, 2);
   assert.ok(calls[0].includes('--resume')); assert.ok(!calls[1].includes('--resume'));
   const resumed = await claudeCodeEngine({ run: stub(SAMPLE) }).run({ role: 'r', prompt: 'p', cwd: '.', resumeSessionId: 'old' });

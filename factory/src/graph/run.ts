@@ -181,7 +181,7 @@ async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: nu
     role, prompt, cwd: deps.cwd, model: r.model, maxTurns: r.def.maxTurns, budgetUsd: remaining,
     allowedTools: r.def.allowedTools, skill: node.skill, systemPrompt: r.def.body, timeoutMs: deps.limits.timeoutMs,
     resumeSessionId: role === 'implementer' && attempt > 1 ? s.sessions[nodeId] : undefined,
-    attributes: { 'factory.run_id': s.runId, 'factory.node': nodeId, 'factory.flow': deps.flow.name, 'factory.task_id': s.task.id },
+    attributes: { 'factory.run_id': s.runId, 'factory.node': nodeId, 'factory.flow': deps.flow.name, 'factory.task_id': s.task.id, 'factory.attempt': String(attempt) },
   });
   if (!res.ok) return { outcome: res.error?.startsWith('budget_exceeded') ? 'budget' : 'error', reason: `engine:${res.error ?? 'failed'}`, costUsd: res.costUsd, sessionId: res.sessionId };
   const v = parseVerdict(role, res.text);
