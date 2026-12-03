@@ -106,7 +106,11 @@ Node kinds: `agent` (default when `role` is set), `gates`, `route`, `action`
 matches any outcome; an outcome with no edge goes to the route node
 (`unhandled_outcome`). Gates exit 3 is outcome `error`, never `pass`.
 `when` matches the previous node's `outcome`. Exceeding `maxAttempts` routes to
-`route` with reason `attempts_exhausted`.
+`route` with reason `attempts_exhausted`. A retry edge also routes at once, reason
+`same_failure:<node>`, when `<node>` fails with the same fingerprint as its
+previous failure (gates: failed names + normalized first evidence line; reviewer:
+blocker/major findings; qa: reason + summary). The fingerprint is the `node_end`
+`fingerprint` field and the `factory.failure_fingerprint` span attribute.
 
 ## Decision log (the learning data for ask-vs-automate)
 

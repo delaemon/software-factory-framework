@@ -65,7 +65,7 @@ export function inferResolutions(
     if (d.choice === 'auto') {
       const r = targets.get(d.id);
       if (r) out.push({ id: d.id, resolution: r });
-    } else if (d.choice === 'ask' && d.resolution === null && d.reason.startsWith('hard:attempts_exhausted')) {
+    } else if (d.choice === 'ask' && d.resolution === null && (d.reason.startsWith('hard:attempts_exhausted') || d.reason.startsWith('hard:same_failure'))) {
       const fix = fixes.find((f) => f.issue === n && !f.authorIsBot && !(f.headRef ?? '').startsWith('factory/') && Date.parse(f.mergedAt) >= dts && f.paths.some(isCodePath));
       if (fix) out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'needed', note: `human fix PR #${fix.pr} touched code` } });
     }

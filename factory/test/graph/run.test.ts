@@ -5,6 +5,8 @@ import { recordingSpans } from '../../src/graph/tracing.ts';
 import { instrument } from '../../src/engines/instrument.ts';
 import { harness, gate, verdicts, task, nodesRun, loadRepoFlow } from './helpers.ts';
 
+/** A failing gate whose evidence differs per call, so retries see a new failure each time. */
+const differing = (tier: any, n: number, name: string) => gate(tier, [name], { evidence: { [name]: `${name} broke ${'abcdefgh'[n]}` } });
 const fx = (over: Record<string, unknown[]>) => ({ responses: { ...Object.fromEntries(Object.entries(verdicts).map(([k, v]) => [k, [v]])), ...over } as any });
 
 test('happy path runs every node in order and auto-routes', async () => {
@@ -20,7 +22,7 @@ test('happy path runs every node in order and auto-routes', async () => {
 });
 
 test('failing quick gates loop back to implement, then continue once green', async () => {
-  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []) });
+  const h = harness({ gates: (tier, n) => tier === 'quick' && n <= 2 ? differing(tier, n, 'typecheck') : gate(tier) });
   const s = await runFlow(h.deps, { runId: 'r2', task });
   assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
   assert.equal(s.outcome, 'pass');
@@ -32,7 +34,7 @@ test('failing quick gates loop back to implement, then continue once green', asy
 });
 
 test('implement retries resume the previous attempt session; first attempt and other roles start cold', async () => {
-  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []) });
+  const h = harness({ gates: (tier, n) => tier === 'quick' && n <= 2 ? differing(tier, n, 'typecheck') : gate(tier) });
   await runFlow(h.deps, { runId: 'r2s', task });
   const impl = h.engine.calls.filter((c) => c.role === 'implementer');
   assert.equal(impl.length, 3);
@@ -48,12 +50,57 @@ test('implement retries resume the previous attempt session; first attempt and o
 });
 
 test('attempt cap: gates that never pass route with attempts_exhausted after 3 implements', async () => {
-  const h = harness({ gates: (tier) => gate(tier, ['tests']) });
+  const h = harness({ gates: (tier, n) => differing(tier, n, 'tests') });
   const s = await runFlow(h.deps, { runId: 'r3', task });
   assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
   assert.ok(!nodesRun(h.events).includes('qa'), 'never reaches qa');
   assert.equal(h.features[0].reason_in, 'attempts_exhausted:implement');
   assert.equal(s.outcome, 'ask');
+});
+
+test('same failure twice: identical gate failures route after attempt 2, not 3', async () => {
+  const h = harness({ gates: (tier) => gate(tier, ['tests']) });
+  const s = await runFlow(h.deps, { runId: 'r3f', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 2);
+  assert.equal(h.features[0].reason_in, 'same_failure:gates_quick');
+  assert.equal(s.outcome, 'ask');
+  const ends = h.events.filter((e) => e.type === 'node_end' && e.node === 'gates_quick') as any[];
+  assert.equal(ends[0].fingerprint, ends[1].fingerprint);
+  assert.match(ends[0].fingerprint, /^gates:tests=tests broke/);
+  // The fingerprint lives on the event log, so a replayed run keeps comparing against it.
+  assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), loadRepoFlow('change')).fingerprints['gates_quick'], ends[1].fingerprint);
+});
+
+test('a different failure, or progress in between, is not "the same"', async () => {
+  const h = harness({ gates: (tier, n) => tier === 'quick' && n <= 3 ? (n === 2 ? gate(tier) : differing(tier, 1, 'tests')) : gate(tier) });
+  // quick: fail(a), pass, fail(a) — the pass clears the fingerprint, so no early route.
+  const s = await runFlow(h.deps, { runId: 'r3g', task });
+  assert.ok(!h.features.some((f) => f.reason_in?.startsWith('same_failure')));
+  assert.ok(s.outcome === 'pass' || s.outcome === 'ask');
+});
+
+test('qa and reviewer fingerprints: same reason / same major finding route early, a new finding does not', async () => {
+  const qaFail = { json: { verified: false, summary: 'login still 500s', evidence: [] } };
+  const h = harness({ fixture: fx({ qa: [qaFail] }) });
+  await runFlow(h.deps, { runId: 'r3q', task });
+  assert.equal(h.features[0].reason_in, 'same_failure:qa');
+  assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 2);
+
+  const qa = (summary: string) => ({ json: { verified: false, summary, evidence: [] } });
+  const qaMoving = harness({ fixture: fx({ qa: [qa('login 500s'), qa('logout 500s'), qa('signup 500s')] }) });
+  await runFlow(qaMoving.deps, { runId: 'r3qm', task });
+  assert.equal(qaMoving.features[0].reason_in, 'attempts_exhausted:implement');
+  assert.equal(nodesRun(qaMoving.events).filter((n) => n === 'implement').length, 3);
+
+  const rev = (note: string) => ({ json: { verdict: 'request_changes', risk: 'low', findings: [{ severity: 'major', file: 'a.ts', note }, { severity: 'minor', note: 'nit' }] } });
+  const same = harness({ fixture: fx({ reviewer: [rev('no test')] }) });
+  await runFlow(same.deps, { runId: 'r3r', task });
+  assert.equal(same.features[0].reason_in, 'same_failure:review');
+
+  const moving = harness({ fixture: fx({ reviewer: [rev('no test'), rev('wrong name'), rev('other')] }) });
+  await runFlow(moving.deps, { runId: 'r3m', task });
+  assert.equal(moving.features[0].reason_in, 'attempts_exhausted:implement');
+  assert.equal(nodesRun(moving.events).filter((n) => n === 'implement').length, 3);
 });
 
 test('global spend cap diverts to route and the run outcome is budget', async () => {
@@ -125,12 +172,13 @@ test('resume continues from the event log and re-runs only the node that was ope
 });
 
 test('resume keeps attempt counts, so the cap still holds across a crash', async () => {
-  const always = (tier: any) => gate(tier, ['tests']);
+  const always = (tier: any, n: number) => differing(tier, n, 'tests');
   const full = harness({ gates: always });
   await runFlow(full.deps, { runId: 'r9', task });
   const second = full.events.findIndex((e, i) => e.type === 'node_start' && e.node === 'implement' && full.events.slice(0, i).some((x) => x.type === 'node_start' && x.node === 'implement'));
   const partial = full.events.slice(0, second + 1);
-  const h = harness({ gates: always, events: [...partial] });
+  // One gate run happened before the crash, so the resumed harness's calls continue the numbering.
+  const h = harness({ gates: (t, n) => always(t, n + 1), events: [...partial] });
   await runFlow(h.deps, { runId: 'r9', task, resume: partial });
   // One implement completed before the crash; the open one is re-run, plus one more: three completed in total.
   assert.equal(nodesRun(h.events.slice(partial.length)).filter((n) => n === 'implement').length, 2);

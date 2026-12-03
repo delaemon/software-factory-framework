@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseFlow, pickNext } from '../../src/graph/flow.ts';
+import { failureFingerprint, parseFlow, pickNext } from '../../src/graph/flow.ts';
 import { parseRole } from '../../src/graph/roles.ts';
 import { REPO, loadRepoFlow } from './helpers.ts';
 
@@ -23,6 +23,28 @@ test('a `when` edge beats the default, and `*` matches anything', () => {
 test('maxAttempts routes once the target already ran that many times', () => {
   assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 2 }), { to: 'implement' });
   assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 3 }), { to: 'route', reason: 'attempts_exhausted:implement' });
+});
+
+test('a repeated failure fingerprint on a retry edge routes at once, before attempts run out', () => {
+  const r = { to: 'route', reason: 'same_failure:gates_quick' };
+  assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 1 }, { prev: 'gates:a', now: 'gates:a' }), r);
+  assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 1 }, { prev: 'gates:a', now: 'gates:b' }), { to: 'implement' });
+  assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 1 }, { now: 'gates:a' }), { to: 'implement' });
+  // Only retry edges (with maxAttempts) are compared.
+  assert.deepEqual(pickNext(change, 'plan', 'pass', {}, { prev: 'x', now: 'x' }), { to: 'implement' });
+});
+
+test('failureFingerprint: gates sorted and normalized; only blocker/major findings; null unless failed', () => {
+  const g = (failed: string[], evidence: Record<string, string>) => ({ outcome: 'fail' as const, output: { failed, evidence } });
+  const node = change.nodes.gates_quick;
+  assert.equal(failureFingerprint(node, g(['b', 'a'], { a: 'x 12  y\nmore', b: 'z' })), failureFingerprint(node, g(['a', 'b'], { a: 'x 99 y', b: 'z' })));
+  assert.notEqual(failureFingerprint(node, g(['a'], { a: 'x' })), failureFingerprint(node, g(['a'], { a: 'y' })));
+  assert.equal(failureFingerprint(node, { outcome: 'pass' }), null);
+  const rev = (findings: object[]) => ({ outcome: 'fail' as const, output: { findings } });
+  const rn = change.nodes.review;
+  const major = { severity: 'major', file: 'a.ts', note: 'no test' };
+  assert.equal(failureFingerprint(rn, rev([major])), failureFingerprint(rn, rev([{ severity: 'minor', note: 'nit' }, major])));
+  assert.notEqual(failureFingerprint(rn, rev([major])), failureFingerprint(rn, rev([{ ...major, note: 'other' }])));
 });
 
 test('no second trip to the router: unhandled after route ends the run', () => {
