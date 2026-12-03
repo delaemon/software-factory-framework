@@ -59,8 +59,10 @@ for n in $prs; do
 done
 
 improved=0
+outcomes_rc=skipped
 git fetch --quiet origin factory-data 2>>"$LOG" || true
 if ! git log origin/factory-data --since=24.hours --grep='^data(improve)' --format=%H 2>/dev/null | grep -q .; then
+  node factory/src/router/outcomes.shell.ts >>"$LOG" 2>&1; outcomes_rc=$?
   node factory/src/telemetry/flatten.ts >>"$LOG" 2>&1
   npm run -s analyze >>"$LOG" 2>&1
   npm run -s factory -- --flow improve >>"$LOG" 2>&1 && improved=1
@@ -68,6 +70,6 @@ fi
 
 node factory/src/graph/publish-data.ts --all >>"$LOG" 2>&1 || true
 state=done; [ "$stopped" -eq 1 ] && state=incomplete
-say "{\"session\":\"$state\",\"repo\":\"$repo\",\"issues\":$issues,\"asked\":$asked,\"failed\":$failed,\"reviewed\":$reviewed,\"improve\":$improved,\"log\":\"$LOG\"}"
+say "{\"session\":\"$state\",\"repo\":\"$repo\",\"issues\":$issues,\"asked\":$asked,\"failed\":$failed,\"reviewed\":$reviewed,\"improve\":$improved,\"outcomes_rc\":\"$outcomes_rc\",\"log\":\"$LOG\"}"
 [ "$stopped" -eq 1 ] && exit 1
 exit 0

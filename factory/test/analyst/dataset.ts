@@ -126,15 +126,15 @@ export function orders(): SpanSpec[] {
 // Asks: d2 needed, d4 unneeded, d6 needed, d7 unresolved -> ask_precision 2/3.
 export const DECISIONS = [
   { id: "d1", run_id: "r1", choice: "auto", verdict: "unneeded" },
-  { id: "d2", run_id: "r2", choice: "ask", verdict: "needed" },
+  { id: "d2", run_id: "r2", choice: "ask", verdict: "needed", reason: "hard:attempts_exhausted:3/3" },
   { id: "d3", run_id: "r4", choice: "auto", verdict: "wrong_auto" },
-  { id: "d4", run_id: "r5", choice: "ask", verdict: "unneeded" },
+  { id: "d4", run_id: "r5", choice: "ask", verdict: "unneeded", reason: "hard:attempts_exhausted:3/3" },
   { id: "d5", run_id: "r6", choice: "auto", verdict: null },
-  { id: "d6", run_id: "r7", choice: "ask", verdict: "needed" },
-  { id: "d7", run_id: "r8", choice: "ask", verdict: null },
-].map((d, i) => ({
+  { id: "d6", run_id: "r7", choice: "ask", verdict: "needed", reason: "hard:high_risk_requires_human" },
+  { id: "d7", run_id: "r8", choice: "ask", verdict: null, reason: "uncertain:0.4<0.6 (novel-0.1)" },
+].map((d: { id: string; run_id: string; choice: string; verdict: string | null; reason?: string }, i) => ({
   id: d.id, ts: `2026-11-30T00:00:0${i}Z`, run_id: d.run_id, task_id: `task-${d.run_id}`, choice: d.choice,
-  reason: "fixture", confidence: 0.5,
+  reason: d.reason ?? "confident:0.9>=0.6", confidence: 0.5,
   features: { risk: "low", paths: ["x"], gate_failures: 0, attempts: 1, cost_usd: 0, touches_factory: false, weakens_guard: false },
   resolution: d.verdict ? { by: "outcome", verdict: d.verdict, note: "" } : null,
 }));
