@@ -14,6 +14,9 @@ UNION ALL SELECT 'unpriced_calls.real',
        (SELECT count(*) FROM agent_calls WHERE cost IS NULL AND coalesce(engine, '') <> 'fake')::DOUBLE
 UNION ALL SELECT 'work_tokens.real',
        (SELECT sum(input + output + cache_write) FROM agent_calls WHERE coalesce(engine, '') <> 'fake')
+UNION ALL SELECT 'implementer.resume_share',
+       (SELECT count(*) FILTER (WHERE session_path = 'resume') / nullif(count(*), 0)
+          FROM agent_calls WHERE role = 'implementer' AND attempt > 1 AND coalesce(engine, '') <> 'fake')
 UNION ALL SELECT 'success_rate.overall',
        (SELECT count(*) FILTER (WHERE outcome = 'pass') / nullif(count(*), 0)
           FROM nodes WHERE role IS NOT NULL AND NOT fake)

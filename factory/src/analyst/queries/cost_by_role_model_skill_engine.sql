@@ -5,6 +5,8 @@ SELECT coalesce(role, '(none)') AS role,
        coalesce(model, '(none)') AS model,
        skill,
        coalesce(engine, '(none)') AS engine,
+       session_path,
+       attempt,
        count(*) AS calls,
        sum(input) AS input_tokens,
        sum(output) AS output_tokens,
@@ -15,4 +17,4 @@ SELECT coalesce(role, '(none)') AS role,
        count(*) FILTER (WHERE cost IS NULL) AS unpriced_calls
 FROM agent_calls
 GROUP BY ALL
-ORDER BY cost_usd DESC NULLS LAST, calls DESC, role, model, skill, engine;
+ORDER BY cost_usd DESC NULLS LAST, calls DESC, role, model, skill, engine, session_path, attempt;

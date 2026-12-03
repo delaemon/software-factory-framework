@@ -27,7 +27,7 @@ import { join } from "node:path";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { logsRequest, tracesRequest, writeRaw, type SpanSpec } from "../telemetry/helpers.ts";
 
-function agent(trace: string, id: string, parent: string, model: string, skill: string, engine: string, cost: number | null, role: string): SpanSpec {
+function agent(trace: string, id: string, parent: string, model: string, skill: string, engine: string, cost: number | null, role: string, sessionPath = "cold"): SpanSpec {
   const attrs: Record<string, string | number> = {
     "gen_ai.system": "anthropic",
     "gen_ai.request.model": model,
@@ -38,6 +38,7 @@ function agent(trace: string, id: string, parent: string, model: string, skill: 
     "factory.role": role,
     "factory.skill": skill,
     "factory.engine": engine,
+    "factory.session_path": sessionPath,
   };
   if (cost !== null) attrs["factory.cost_usd"] = cost;
   return { trace, id, parent, name: "gen_ai.invoke_agent", startMs: 1, durMs: 1, attrs };
@@ -76,7 +77,7 @@ export function r1(): SpanSpec[] {
     gate("A", "A-g1-test", "A-gat1", "test", 1, 320),
     gate("A", "A-g1-e2e", "A-gat1", "e2e", 3, 340),
     node("A", "A-imp2", "implement", "implementer", 2, "pass", 400, 200),
-    agent("A", "A-imp2-ai", "A-imp2", "claude-sonnet-5-5", "tdd", "claude-code", 0.07, "implementer"),
+    agent("A", "A-imp2-ai", "A-imp2", "claude-sonnet-5-5", "tdd", "claude-code", 0.07, "implementer", "resume"),
     node("A", "A-gat2", "gates", null, 2, "pass", 700, 50),
     gate("A", "A-g2-tc", "A-gat2", "typecheck", 0, 710),
     gate("A", "A-g2-test", "A-gat2", "test", 0, 720),

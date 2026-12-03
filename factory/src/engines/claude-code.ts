@@ -39,7 +39,7 @@ export function buildEnv(base: NodeJS.ProcessEnv, req: EngineRequest, endpoint?:
   setDefault('OTEL_METRICS_EXPORTER', 'otlp');
   setDefault('OTEL_LOGS_EXPORTER', 'otlp');
   // Rule 9: every run carries attribution attributes.
-  const attrs = { 'factory.role': req.role, 'factory.skill': req.skill ?? 'none', ...(req.attributes ?? {}) };
+  const attrs = { 'factory.role': req.role, 'factory.skill': req.skill ?? 'none', 'factory.session_path': req.resumeSessionId ? 'resume' : 'cold', ...(req.attributes ?? {}) };
   const extra = Object.entries(attrs).map(([k, v]) => `${k}=${String(v).replace(/[,=\s]/g, '_')}`).join(',');
   env.OTEL_RESOURCE_ATTRIBUTES = env.OTEL_RESOURCE_ATTRIBUTES ? `${env.OTEL_RESOURCE_ATTRIBUTES},${extra}` : extra;
   return env;
@@ -111,7 +111,7 @@ export function claudeCodeEngine(opts: ClaudeCodeOptions): Engine {
       // unparseable output also reads as cost 0.
       if (req.resumeSessionId && !result.ok && result.sessionMissing) {
         const { resumeSessionId: _drop, ...cold } = req;
-        const second = await attempt(cold);
+        const second = await attempt({ ...cold, attributes: { ...cold.attributes, 'factory.session_path': 'cold_fallback' } });
         result = { ...second, durationMs: second.durationMs + result.durationMs };
         delete result.sessionMissing;
         path = 'cold_fallback';
