@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -31,4 +31,30 @@ test('no GitHub access: exit 2 with a reason, and no factory step runs', () => {
   assert.equal(last.session, 'error');
   assert.equal(last.step, 'github');
   assert.doesNotMatch(r.stderr + r.stdout, /npm was called/);
+});
+
+// Issue 34: unresolved asks must be resolved from outcomes before the improve
+// run reads them, and the outcome of that step is reported, not hidden.
+function fullSessionBin(outcomesExit: number): { dir: string; calls: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'sff-bin-'));
+  const calls = join(dir, 'calls.log');
+  const w = (name: string, body: string) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755); };
+  w('gh', 'case "$*" in *pulls*) exit 0 ;; *) echo o/r ;; esac');
+  w('curl', 'exit 0');
+  w('git', 'exit 0');
+  w('npm', `echo "npm $*" >> ${calls}\ncase "$*" in *--pick-next*) echo "factory: queue empty" ;; esac\nexit 0`);
+  w('node', `echo "node $*" >> ${calls}\ncase "$*" in *outcomes.shell.ts*) exit ${outcomesExit} ;; esac\nexit 0`);
+  return { dir, calls };
+}
+
+test('scheduled session runs router outcomes before analyze and reports its exit code', () => {
+  const { dir, calls } = fullSessionBin(2);
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const order = readFileSync(calls, 'utf8').split('\n');
+  const at = (re: RegExp) => order.findIndex((l) => re.test(l));
+  assert.ok(at(/outcomes\.shell\.ts/) >= 0, 'outcomes.shell.ts was not run');
+  assert.ok(at(/outcomes\.shell\.ts/) < at(/npm run -s analyze/), 'outcomes must run before analyze');
+  const last = JSON.parse(r.stdout.trim().split('\n').at(-1)!);
+  assert.equal(last.outcomes_rc, '2');
 });

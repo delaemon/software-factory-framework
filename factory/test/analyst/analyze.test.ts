@@ -155,6 +155,21 @@ test("routes and decisions: choice distribution, ask precision, auto-error rate"
   assert.equal(report.headline.auto_error_rate, 0.5);
 });
 
+test("route_decisions_by_reason: ask precision per hard-rule reason", async () => {
+  const { report } = await fixtureReport();
+  const r = rows(report, "route_decisions_by_reason");
+  const ex = find(r, { choice: "ask", reason: "attempts_exhausted" });
+  assert.equal(ex.decisions, 2);
+  assert.equal(ex.resolved, 2);
+  assert.equal(ex.unneeded, 1);
+  assert.equal(ex.ask_precision, 0.5);
+  assert.equal(find(r, { choice: "ask", reason: "high_risk_requires_human" }).ask_precision, 1);
+  const conf = find(r, { choice: "ask", reason: "confidence" });
+  assert.equal(conf.resolved, 0);
+  assert.equal(conf.ask_precision, null);
+  assert.ok(!report.errors.some((e: any) => JSON.stringify(e).includes("route_decisions_by_reason")));
+});
+
 test("reports: markdown and JSON written; null renders n/a, never 0", async () => {
   const { ws, report } = await fixtureReport();
   const md = readFileSync(join(ws.cfg.reportsDir, "analysis-2026-11-30.md"), "utf8");
