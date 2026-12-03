@@ -1,0 +1,380 @@
+{
+  "schema": "sff.analysis/1",
+  "date": "2026-12-03",
+  "generated_at_ms": 1796274540712,
+  "inputs": {
+    "spans": 109203,
+    "events": 0,
+    "decisions": 24,
+    "flat_dir": "/home/runner/work/software-factory-framework/software-factory-framework/telemetry/flat",
+    "decisions_file": "/home/runner/work/software-factory-framework/software-factory-framework/decisions/decisions.jsonl"
+  },
+  "pricing_verified": false,
+  "headline": {
+    "runs.real": 0,
+    "runs.fake": 0,
+    "cost_usd.real": null,
+    "cost_usd.claude_code_events": null,
+    "unpriced_calls.real": 0,
+    "work_tokens.real": null,
+    "implementer.resume_share": null,
+    "success_rate.overall": null,
+    "attempts_to_green.mean": null,
+    "gate_fail_rate.overall": 0.002778,
+    "route.ask_share": null,
+    "ask_precision": 0.333333,
+    "auto_error_rate": null
+  },
+  "baseline": null,
+  "deltas": {},
+  "queries": {
+    "attempts_to_green": {
+      "name": "attempts_to_green",
+      "title": "Attempts to green: per run and node, the first attempt whose outcome was pass (\"never\" if none)",
+      "notes": [
+        "fake = the run used the fake engine; such rows are labelled, never merged with real ones."
+      ],
+      "rows": []
+    },
+    "claude_code_usage": {
+      "name": "claude_code_usage",
+      "title": "Claude Code's own telemetry: claude_code.api_request events by role and model",
+      "notes": [],
+      "rows": []
+    },
+    "cost_by_role_model_skill_engine": {
+      "name": "cost_by_role_model_skill_engine",
+      "title": "Cost and tokens by role, model, skill and engine (gen_ai.invoke_agent spans)",
+      "notes": [
+        "work_tokens = input + output + cache writes; cache reads are shown, never summed into work.",
+        "cost_usd sums priced calls only; unpriced_calls says how many had no price (null, not 0)."
+      ],
+      "rows": []
+    },
+    "gate_failure_rates": {
+      "name": "gate_failure_rates",
+      "title": "Gate failure rates: exit 1 or 2 is a failure; exit 3 (did not run) is excluded from the rate, never counted as a pass",
+      "notes": [],
+      "rows": [
+        {
+          "gate": "app-e2e",
+          "tier": "full",
+          "runs": 60,
+          "failed": 1,
+          "did_not_run": 0,
+          "fail_rate": 0.016667
+        },
+        {
+          "gate": "typecheck",
+          "tier": "full",
+          "runs": 60,
+          "failed": 1,
+          "did_not_run": 0,
+          "fail_rate": 0.016667
+        },
+        {
+          "gate": "app-contract",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "app-load",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "app-test",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "app-typecheck",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "boundary",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "ci-parity",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "factory-tests",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "guard-weakening",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "mutation",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "secrets",
+          "tier": "full",
+          "runs": 60,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        }
+      ]
+    },
+    "gate_first_failure": {
+      "name": "gate_first_failure",
+      "title": "Which gate fails first: within each gates run (same parent span), the earliest failing gate",
+      "notes": [],
+      "rows": [
+        {
+          "gate": "app-e2e",
+          "times_first": 1,
+          "share": 0.5
+        },
+        {
+          "gate": "typecheck",
+          "times_first": 1,
+          "share": 0.5
+        }
+      ]
+    },
+    "headline": {
+      "name": "headline",
+      "title": "Headline metrics (real runs only; fake-engine traces are counted separately and excluded)",
+      "notes": [
+        "One row per metric. A null value means \"no data\", never zero."
+      ],
+      "rows": [
+        {
+          "metric": "runs.real",
+          "value": 0
+        },
+        {
+          "metric": "runs.fake",
+          "value": 0
+        },
+        {
+          "metric": "cost_usd.real",
+          "value": null
+        },
+        {
+          "metric": "cost_usd.claude_code_events",
+          "value": null
+        },
+        {
+          "metric": "unpriced_calls.real",
+          "value": 0
+        },
+        {
+          "metric": "work_tokens.real",
+          "value": null
+        },
+        {
+          "metric": "implementer.resume_share",
+          "value": null
+        },
+        {
+          "metric": "success_rate.overall",
+          "value": null
+        },
+        {
+          "metric": "attempts_to_green.mean",
+          "value": null
+        },
+        {
+          "metric": "gate_fail_rate.overall",
+          "value": 0.002778
+        },
+        {
+          "metric": "route.ask_share",
+          "value": null
+        },
+        {
+          "metric": "ask_precision",
+          "value": 0.333333
+        },
+        {
+          "metric": "auto_error_rate",
+          "value": null
+        }
+      ]
+    },
+    "node_duration": {
+      "name": "node_duration",
+      "title": "Duration by node: p50 / p95 / max of factory.node spans, in milliseconds",
+      "notes": [
+        "fake = the run used the fake engine; such rows are labelled, never merged with real ones."
+      ],
+      "rows": []
+    },
+    "route_choice": {
+      "name": "route_choice",
+      "title": "Route choice distribution (factory.route spans)",
+      "notes": [],
+      "rows": []
+    },
+    "route_decisions": {
+      "name": "route_decisions",
+      "title": "Ask precision and auto-error rate, from decisions.jsonl resolutions",
+      "notes": [
+        "ask_precision = needed / resolved asks; auto_error_rate = wrong_auto / resolved autos. Unresolved rows are excluded from both rates.",
+        "with_route_span = decisions whose run has a factory.route span in the same trace as its factory.run span."
+      ],
+      "rows": [
+        {
+          "choice": "ask",
+          "decisions": 22,
+          "resolved": 6,
+          "needed": 2,
+          "unneeded": 4,
+          "wrong_auto": 0,
+          "with_route_span": 0,
+          "ask_precision": 0.333333,
+          "auto_error_rate": null
+        },
+        {
+          "choice": "auto",
+          "decisions": 2,
+          "resolved": 0,
+          "needed": 0,
+          "unneeded": 0,
+          "wrong_auto": 0,
+          "with_route_span": 0,
+          "ask_precision": null,
+          "auto_error_rate": null
+        }
+      ]
+    },
+    "service_latency": {
+      "name": "service_latency",
+      "title": "Sample-app services: p50 / p95 latency and error rate by service and span name (everything not factory.* / gen_ai.*)",
+      "notes": [
+        "error = span status error, or http.response.status_code >= 500"
+      ],
+      "rows": [
+        {
+          "service": "orders-api",
+          "name": "POST /orders",
+          "spans": 12000,
+          "p50_ms": 14.481635,
+          "p95_ms": 34.727254,
+          "error_rate": 0
+        },
+        {
+          "service": "orders-api",
+          "name": "publish order.created",
+          "spans": 12000,
+          "p50_ms": 14.167099,
+          "p95_ms": 34.167313,
+          "error_rate": 0
+        },
+        {
+          "service": "orders-worker",
+          "name": "process order.created",
+          "spans": 12000,
+          "p50_ms": 1.656878,
+          "p95_ms": 9.879311,
+          "error_rate": 0
+        },
+        {
+          "service": "orders-worker",
+          "name": "POST /internal/orders/:id/transitions",
+          "spans": 12000,
+          "p50_ms": 0.885357,
+          "p95_ms": 7.787195,
+          "error_rate": 0
+        },
+        {
+          "service": "orders-worker",
+          "name": "ack",
+          "spans": 12000,
+          "p50_ms": 0.692707,
+          "p95_ms": 1.956336,
+          "error_rate": 0
+        },
+        {
+          "service": "orders-queue",
+          "name": "GET /topics/:topic/stats",
+          "spans": 483,
+          "p50_ms": 0.186066,
+          "p95_ms": 0.57426,
+          "error_rate": 0
+        },
+        {
+          "service": "orders-api",
+          "name": "POST /internal/orders/:id/transitions",
+          "spans": 12000,
+          "p50_ms": 0.184161,
+          "p95_ms": 0.347723,
+          "error_rate": 0
+        },
+        {
+          "service": "orders-queue",
+          "name": "POST /topics/:topic/messages",
+          "spans": 12000,
+          "p50_ms": 0.175731,
+          "p95_ms": 0.346621,
+          "error_rate": 0
+        },
+        {
+          "service": "orders-queue",
+          "name": "POST /leases/:leaseId/ack",
+          "spans": 12000,
+          "p50_ms": 0.136422,
+          "p95_ms": 0.334407,
+          "error_rate": 0
+        },
+        {
+          "service": "orders-api",
+          "name": "GET /orders/:id",
+          "spans": 12000,
+          "p50_ms": 0.125762,
+          "p95_ms": 0.19736,
+          "error_rate": 0
+        }
+      ]
+    },
+    "success_by_role_model_skill": {
+      "name": "success_by_role_model_skill",
+      "title": "Success rate (factory.outcome = pass) of agent nodes by role, model and skill",
+      "notes": [
+        "model/skill/engine come from the node's direct gen_ai.invoke_agent child; \"(unknown)\" when it has none."
+      ],
+      "rows": []
+    }
+  },
+  "errors": []
+}
