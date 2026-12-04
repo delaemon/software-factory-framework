@@ -28,6 +28,8 @@ export interface RouteFeatures {
   qa_verified: boolean | null;
   /** Why the graph sent us here other than a normal pass, e.g. attempts_exhausted. */
   reason_in: string | null;
+  /** Hash of the diff over `paths` when weakens_guard is set; lets a later run see the diff did not change. */
+  diff_fingerprint?: string;
 }
 
 export interface RouteOptions {

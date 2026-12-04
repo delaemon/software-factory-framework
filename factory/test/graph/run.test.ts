@@ -7,6 +7,57 @@ import { harness, gate, verdicts, task, nodesRun, loadRepoFlow } from './helpers
 
 const fx = (over: Record<string, unknown[]>) => ({ responses: { ...Object.fromEntries(Object.entries(verdicts).map(([k, v]) => [k, [v]])), ...over } as any });
 
+test('same qa failure twice routes with repeat_failure; a third attempt is never dispatched', async () => {
+  const bad = { json: { verified: false, summary: 'cannot run the app', evidence: [] } };
+  const h = harness({ fixture: fx({ qa: [bad, bad, bad] }) });
+  const s = await runFlow(h.deps, { runId: 'rf1', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'qa').length, 2);
+  assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 2);
+  assert.match(h.features[0].reason_in ?? '', /^repeat_failure:qa:qa_not_verified\|cannot run the app/);
+  assert.equal(s.outcome, 'ask');
+});
+
+test('a different qa failure is still retried; same reviewer findings twice stop', async () => {
+  const q1 = { json: { verified: false, summary: 'a', evidence: [] } };
+  const q2 = { json: { verified: false, summary: 'b', evidence: [] } };
+  const h = harness({ fixture: fx({ qa: [q1, q2, verdicts.qa] }) });
+  await runFlow(h.deps, { runId: 'rf2', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'qa').length, 3);
+  const rv = { json: { verdict: 'request_changes', risk: 'low', findings: [{ file: 'a.ts', note: 'x' }] } };
+  const h2 = harness({ fixture: fx({ reviewer: [rv, rv, rv] }) });
+  await runFlow(h2.deps, { runId: 'rf3', task });
+  assert.equal(nodesRun(h2.events).filter((n) => n === 'review').length, 2);
+  assert.match(h2.features[0].reason_in ?? '', /^repeat_failure:review:changes_requested\|a\.ts:x/);
+});
+
+test('review is skipped when the last ask was weakens_guard on an unchanged diff', async () => {
+  const h = harness();
+  h.deps.observe.priorAsk = async () => ({ reason: 'hard:weakens_guard', paths: ['g.ts'], diff_fingerprint: 'f1' });
+  h.deps.observe.diffFingerprint = async () => 'f1';
+  const s4 = await runFlow(h.deps, { runId: 'rf4', task });
+  assert.equal(s4.outcome, 'ask');
+  assert.ok(!h.engine.calls.some((c) => c.role === 'reviewer'));
+  const st = h.events.find((e) => e.type === 'node_start' && e.node === 'review') as any;
+  assert.equal(st.config_hash, 'h-reviewer');
+  assert.equal(h.features[0].reason_in, 'unchanged_since_ask:weakens_guard');
+  const h2 = harness();
+  h2.deps.observe.priorAsk = async () => ({ reason: 'hard:weakens_guard', paths: ['g.ts'], diff_fingerprint: 'f1' });
+  h2.deps.observe.diffFingerprint = async () => 'f2';
+  await runFlow(h2.deps, { runId: 'rf5', task });
+  assert.ok(h2.engine.calls.some((c) => c.role === 'reviewer'));
+  // A prior ask for another reason, or a fingerprint that throws, falls back to a normal review.
+  const h3 = harness();
+  h3.deps.observe.priorAsk = async () => ({ reason: 'hard:qa:not_verified', paths: ['g.ts'], diff_fingerprint: 'f1' });
+  h3.deps.observe.diffFingerprint = async () => 'f1';
+  await runFlow(h3.deps, { runId: 'rf6', task });
+  assert.ok(h3.engine.calls.some((c) => c.role === 'reviewer'));
+  const h4 = harness();
+  h4.deps.observe.priorAsk = async () => ({ reason: 'hard:weakens_guard', paths: ['g.ts'], diff_fingerprint: 'f1' });
+  h4.deps.observe.diffFingerprint = async () => { throw new Error('boom'); };
+  await runFlow(h4.deps, { runId: 'rf7', task });
+  assert.ok(h4.engine.calls.some((c) => c.role === 'reviewer'));
+});
+
 test('happy path runs every node in order and auto-routes', async () => {
   const h = harness();
   const s = await runFlow(h.deps, { runId: 'r1', task });

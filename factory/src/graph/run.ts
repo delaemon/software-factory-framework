@@ -36,6 +36,10 @@ export interface RunDeps {
     input(name: string): Promise<string | null>;
     /** Prefixes that make a change a factory self-change (from config). */
     factoryPaths: string[];
+    /** Last recorded ask for a task (from decisions.jsonl); optional. */
+    priorAsk?(taskId: string): Promise<{ reason: string; paths: string[]; diff_fingerprint?: string } | null>;
+    /** Stable fingerprint of the working diff restricted to `paths`; optional. */
+    diffFingerprint?(paths: string[]): Promise<string>;
   };
   log: { append(e: RunEvent): void };
   /** ISO timestamp for the event log; injected (no clock in pure code). */
@@ -64,6 +68,8 @@ export interface RunState {
   history: { node: string; outcome: Outcome }[];
   /** node id -> last engine session id, rebuilt from node_end events on replay. */
   sessions: Record<string, string>;
+  /** node id -> fingerprint of that qa/reviewer node's last failure; cleared on pass. */
+  failPrints: Record<string, string>;
   ended?: { outcome: Outcome; reason?: string };
 }
 
@@ -71,7 +77,7 @@ export interface RunSummary { runId: string; outcome: Outcome; reason?: string; 
 
 function fresh(runId: string, flow: Flow, task: Task, params: Record<string, string>): RunState {
   return { runId, flow: flow.name, task, params, visits: {}, outputs: {}, gates: {}, spend: 0, steps: 0,
-    current: flow.start, budgetHit: false, history: [], sessions: {} };
+    current: flow.start, budgetHit: false, history: [], sessions: {}, failPrints: {} };
 }
 
 export function applyStart(s: RunState, e: Extract<RunEvent, { type: 'node_start' }>) {
@@ -87,9 +93,30 @@ export function applyEnd(s: RunState, flow: Flow, e: Extract<RunEvent, { type: '
   if (n && kindOf(n) === 'route' && e.output) s.decision = e.output as RouteOutcome;
   if (e.next_reason?.startsWith('budget_exhausted')) s.budgetHit = true;
   if (e.session_id) s.sessions[e.node] = e.session_id;
+  if (n?.role === 'qa' || n?.role === 'reviewer') {
+    const fp = e.outcome === 'fail' ? failureFingerprint(n.role, e.output, e.reason) : null;
+    if (fp !== null) s.failPrints[e.node] = fp; else delete s.failPrints[e.node];
+  }
   s.history.push({ node: e.node, outcome: e.outcome });
   s.current = e.next;
   s.pendingReason = e.next_reason;
+}
+
+/**
+ * Deterministic fingerprint of a qa/reviewer failure. Two attempts that fail
+ * the same way cannot be fixed by another implement pass, so the run asks.
+ */
+export function failureFingerprint(role: string | undefined, output: unknown, reason?: string): string | null {
+  const o = (output ?? {}) as { findings?: unknown; summary?: unknown };
+  let fp: string;
+  if (role === 'reviewer') {
+    const items = Array.isArray(o.findings) ? o.findings : [];
+    const parts = items.map((f: any) => `${f?.file ?? ''}:${String(f?.note ?? f?.summary ?? '').trim()}`);
+    fp = `changes_requested|${[...new Set(parts)].sort().join(';')}`;
+  } else if (role === 'qa') {
+    fp = `${reason ?? 'qa_not_verified'}|${typeof o.summary === 'string' ? o.summary.trim().slice(0, 200) : ''}`;
+  } else return null;
+  return fp.slice(0, 300);
 }
 
 /** Rebuild state from an event log. A node started but never ended is re-run. */
@@ -203,6 +230,9 @@ async function execNode(deps: RunDeps, s: RunState, nodeId: string, attempt: num
     case 'route': {
       const paths = await deps.observe.changedPaths();
       const features = collectFeatures(deps.flow, s, paths, deps.observe.factoryPaths);
+      if ((features.weakens_guard || features.reason_in?.startsWith('unchanged_since_ask:')) && deps.observe.diffFingerprint) {
+        try { features.diff_fingerprint = await deps.observe.diffFingerprint(paths); } catch { /* no fingerprint: review runs normally next time */ }
+      }
       const d = await deps.router(features, { runId: s.runId, taskId: s.task.id });
       return { outcome: d.choice === 'auto' ? 'pass' : 'ask', output: d, reason: d.reason };
     }
@@ -233,6 +263,17 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       const nodeId = s.current;
       const node = flow.nodes[nodeId];
       const attempt = (s.visits[nodeId] ?? 0) + 1;
+      // A task whose last ask was weakens_guard on an unchanged diff would be reviewed to the same ask: skip.
+      if (node.role === 'reviewer' && routeNode && !(s.visits[routeNode] > 0) && await unchangedSinceGuardAsk(deps, s)) {
+        const st = { type: 'node_start' as const, run_id: s.runId, ts: deps.now(), node: nodeId, role: 'reviewer', attempt, config_hash: safeHash(deps, 'reviewer') };
+        deps.log.append(st);
+        applyStart(s, st);
+        const ev = { type: 'node_end' as const, run_id: s.runId, ts: deps.now(), node: nodeId, outcome: 'fail' as const,
+          reason: 'unchanged_since_ask:weakens_guard', cost_usd: 0, next: routeNode, next_reason: 'unchanged_since_ask:weakens_guard' };
+        deps.log.append(ev);
+        applyEnd(s, flow, ev);
+        continue;
+      }
       const startEv = { type: 'node_start' as const, run_id: s.runId, ts: deps.now(), node: nodeId,
         role: node.role ?? kindOf(node), attempt, config_hash: node.role ? safeHash(deps, node.role) : undefined };
       deps.log.append(startEv);
@@ -253,6 +294,14 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       const visitsNow = { ...s.visits };
       let next = pickNext(flow, nodeId, res.outcome, visitsNow);
       const pastRoute = !!routeNode && (s.visits[routeNode] ?? 0) > 0;
+      // Same qa/reviewer failure twice in a row: another implement cannot reach green. Ask, with the fingerprint.
+      if ((node.role === 'qa' || node.role === 'reviewer') && res.outcome === 'fail' && next.to !== null
+          && flow.nodes[next.to]?.role === 'implementer') {
+        const fp = failureFingerprint(node.role, res.output, res.reason);
+        if (fp !== null && fp === s.failPrints[nodeId]) {
+          next = { to: !pastRoute && routeNode ? routeNode : null, reason: `repeat_failure:${nodeId}:${fp}` };
+        }
+      }
       // Rule 19: the global spend cap diverts to the router (which must ask).
       if (spendAfter >= deps.limits.budgetUsd && kindOf(node) === 'agent' && !pastRoute && next.to !== null) {
         next = routeNode && nodeId !== routeNode ? { to: routeNode, reason: 'budget_exhausted' } : { to: null, reason: 'budget_exhausted' };
@@ -270,6 +319,16 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
     setRun({ 'factory.outcome': end.outcome, 'factory.cost_usd': s.spend });
     return { runId: s.runId, outcome: end.outcome, reason: end.reason, costUsd: s.spend, state: s };
   });
+}
+
+async function unchangedSinceGuardAsk(deps: RunDeps, s: RunState): Promise<boolean> {
+  const { priorAsk, diffFingerprint } = deps.observe;
+  if (!priorAsk || !diffFingerprint) return false;
+  try {
+    const prior = await priorAsk(s.task.id);
+    if (!prior || !['hard:weakens_guard', 'hard:unchanged_since_ask:weakens_guard'].includes(prior.reason) || !prior.diff_fingerprint || !prior.paths.length) return false;
+    return (await diffFingerprint(prior.paths)) === prior.diff_fingerprint;
+  } catch { return false; }
 }
 
 function safeHash(deps: RunDeps, role: string): string | undefined {
