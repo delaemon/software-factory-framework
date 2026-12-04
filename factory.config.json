@@ -94,6 +94,14 @@
         "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
       },
       {
+        "name": "same-failure-comparison-off",
+        "claim": "a stuck run would burn every implement attempt on the identical failure instead of asking after the second",
+        "file": "factory/src/graph/flow.ts",
+        "find": "fp?.now && fp.now === fp.prev",
+        "replace": "false",
+        "test": "node --test factory/test/graph/run.test.ts factory/test/graph/flow.test.ts"
+      },
+      {
         "name": "go-without-push-time",
         "claim": "with no GitHub-recorded push time, a commit dated before the go but pushed after it would merge",
         "file": "factory/src/gates/merge-decision.ts",

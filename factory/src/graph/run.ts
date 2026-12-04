@@ -11,7 +11,7 @@ import type { RoleDef } from './roles.ts';
 import type { Flow, GateRun, NodeResult, Outcome, RunEvent, Task, Tier } from './types.ts';
 import type { RouteFeatures, Risk } from '../router/route.ts';
 import { maxRisk } from '../router/route.ts';
-import { kindOf, pickNext, routeNodeOf } from './flow.ts';
+import { failureFingerprint, kindOf, pickNext, routeNodeOf } from './flow.ts';
 import { parseVerdict } from './verdict.ts';
 import { buildPrompt } from './prompt.ts';
 
@@ -64,6 +64,8 @@ export interface RunState {
   history: { node: string; outcome: Outcome }[];
   /** node id -> last engine session id, rebuilt from node_end events on replay. */
   sessions: Record<string, string>;
+  /** node id -> fingerprint of its last failure; cleared when it stops failing. */
+  fingerprints: Record<string, string>;
   ended?: { outcome: Outcome; reason?: string };
 }
 
@@ -71,7 +73,7 @@ export interface RunSummary { runId: string; outcome: Outcome; reason?: string; 
 
 function fresh(runId: string, flow: Flow, task: Task, params: Record<string, string>): RunState {
   return { runId, flow: flow.name, task, params, visits: {}, outputs: {}, gates: {}, spend: 0, steps: 0,
-    current: flow.start, budgetHit: false, history: [], sessions: {} };
+    current: flow.start, budgetHit: false, history: [], sessions: {}, fingerprints: {} };
 }
 
 export function applyStart(s: RunState, e: Extract<RunEvent, { type: 'node_start' }>) {
@@ -87,6 +89,7 @@ export function applyEnd(s: RunState, flow: Flow, e: Extract<RunEvent, { type: '
   if (n && kindOf(n) === 'route' && e.output) s.decision = e.output as RouteOutcome;
   if (e.next_reason?.startsWith('budget_exhausted')) s.budgetHit = true;
   if (e.session_id) s.sessions[e.node] = e.session_id;
+  if (e.fingerprint) s.fingerprints[e.node] = e.fingerprint; else delete s.fingerprints[e.node];
   s.history.push({ node: e.node, outcome: e.outcome });
   s.current = e.next;
   s.pendingReason = e.next_reason;
@@ -238,20 +241,23 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       deps.log.append(startEv);
       applyStart(s, startEv);
 
+      let fp: string | null = null;
       const res = await deps.spans.span('factory.node', {
         'factory.node': nodeId, 'factory.role': node.role ?? kindOf(node), 'factory.attempt': attempt, 'factory.run_id': s.runId,
       }, async (set) => {
         let r: NodeResult;
         try { r = await execNode(deps, s, nodeId, attempt); }
         catch (e) { r = { outcome: 'error', reason: `exception:${(e as Error).message}` }; }
-        set({ 'factory.outcome': r.outcome, ...(r.reason ? { 'factory.reason': r.reason.slice(0, 200) } : {}) });
+        fp = failureFingerprint(node, r);
+        set({ 'factory.outcome': r.outcome, ...(r.reason ? { 'factory.reason': r.reason.slice(0, 200) } : {}),
+          ...(fp ? { 'factory.failure_fingerprint': fp.slice(0, 200) } : {}) });
         return r;
       });
 
       const cost = res.costUsd ?? 0;
       const spendAfter = s.spend + cost;
       const visitsNow = { ...s.visits };
-      let next = pickNext(flow, nodeId, res.outcome, visitsNow);
+      let next = pickNext(flow, nodeId, res.outcome, visitsNow, { prev: s.fingerprints[nodeId], now: fp });
       const pastRoute = !!routeNode && (s.visits[routeNode] ?? 0) > 0;
       // Rule 19: the global spend cap diverts to the router (which must ask).
       if (spendAfter >= deps.limits.budgetUsd && kindOf(node) === 'agent' && !pastRoute && next.to !== null) {
@@ -260,7 +266,7 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       if (s.steps + 1 >= deps.limits.maxSteps && next.to !== null) next = { to: null, reason: `step_cap:${deps.limits.maxSteps}` };
 
       const endEv = { type: 'node_end' as const, run_id: s.runId, ts: deps.now(), node: nodeId, outcome: res.outcome,
-        output: res.output, reason: res.reason, cost_usd: cost, next: next.to, next_reason: next.reason, session_id: res.sessionId };
+        output: res.output, reason: res.reason, cost_usd: cost, next: next.to, next_reason: next.reason, session_id: res.sessionId, fingerprint: fp ?? undefined };
       deps.log.append(endEv);
       applyEnd(s, flow, endEv);
     }

@@ -40,7 +40,7 @@ try {
   const fixes: HumanFix[] = [];
   let text = readFileSync(s.decisionsFile, 'utf8');
   const decisions = parseDecisions(text);
-  const wanted = new Set(decisions.filter((d) => d.choice === 'ask' && d.resolution === null && d.reason.startsWith('hard:attempts_exhausted'))
+  const wanted = new Set(decisions.filter((d) => d.choice === 'ask' && d.resolution === null && (d.reason.startsWith('hard:attempts_exhausted') || d.reason.startsWith('hard:same_failure')))
     .map((d) => Number(d.task_id.match(/^issue-(\d+)$/)?.[1])).filter(Boolean));
   for (const p of merged) {
     for (const issue of new Set(closes(p))) {
