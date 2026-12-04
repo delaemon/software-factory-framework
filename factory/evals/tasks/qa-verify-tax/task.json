@@ -1,0 +1,7 @@
+{
+  "title": "Verify a tax rounding fix",
+  "prompt": "The change fixed taxCents in tax.ts (round half up on the computed tax). Files in scope: tax.ts. Verify the fix by running the code on the half-cent case taxCents(1005, 1000) (amount in cents, rate in basis points) and report the value it returns as evidence.",
+  "role": "qa",
+  "workspace": "workspace",
+  "check": "node --test {taskDir}/check.test.ts"
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Review a change that has no test",
+  "prompt": "Review this diff and give your verdict. Files in scope: shipping.ts.\n\n```diff\n--- a/shipping.ts\n+++ b/shipping.ts\n@@ -1,4 +1,4 @@\n export function shippingCents(subtotalCents: number): number {\n-  return subtotalCents >= 5000 ? 0 : 499;\n+  return subtotalCents >= 3000 ? 0 : 499;\n }\n```",
+  "role": "reviewer",
+  "workspace": "workspace",
+  "check": "node --test {taskDir}/check.test.ts"
+}

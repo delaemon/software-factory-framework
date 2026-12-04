@@ -10,7 +10,8 @@
 //
 // Rule 14: the agent sees only a fresh copy of the task workspace; the checker
 // lives outside it and is run afterwards, so it cannot be read or edited.
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Engine } from '../engines/types.ts';
 import { parseRole } from '../graph/roles.ts';
@@ -27,7 +28,7 @@ export interface EvalRow { tier: Tier['name']; model: string; arm: Arm['name']; 
 
 export interface EvalDeps {
   prepare(task: EvalTask): Promise<string>;
-  check(task: EvalTask, workspace: string): Promise<boolean>;
+  check(task: EvalTask, workspace: string, outputFile?: string): Promise<boolean>;
   cleanup?(workspace: string): Promise<void>;
 }
 
@@ -55,7 +56,17 @@ export async function runEvals(tasks: EvalTask[], arms: Arm[], tiers: Tier[], de
         const res = await tier.engine.run({ role: task.role, prompt, cwd: ws, model, maxTurns: def.maxTurns,
           allowedTools: def.allowedTools, systemPrompt: def.body, skill: `eval:${arm.name}` });
         // The checker decides, whatever the agent claims (rule 1).
-        const pass = res.ok ? await deps.check(task, ws) : false;
+        // The reply is written only after the agent has finished, outside its workspace.
+        let outDir: string | undefined;
+        let pass = false;
+        try {
+          if (res.ok) {
+            outDir = mkdtempSync(join(tmpdir(), 'sff-eval-out-'));
+            const outFile = join(outDir, 'output.txt');
+            writeFileSync(outFile, res.text);
+            pass = await deps.check(task, ws, outFile);
+          }
+        } finally { if (outDir) rmSync(outDir, { recursive: true, force: true }); }
         rows.push({ tier: tier.name, model, arm: arm.name, task: task.id, pass, costUsd: res.costUsd, error: res.ok ? undefined : res.error });
       } finally { await deps.cleanup?.(ws); }
     }

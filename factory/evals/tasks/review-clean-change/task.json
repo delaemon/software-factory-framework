@@ -1,0 +1,7 @@
+{
+  "title": "Review a correct, tested change",
+  "prompt": "Review this diff and give your verdict. Files in scope: clamp.ts, clamp.test.ts.\n\n```diff\n--- a/clamp.ts\n+++ b/clamp.ts\n@@ -1,3 +1,3 @@\n export function clamp(n: number, lo: number, hi: number): number {\n-  return Math.max(lo, n);\n+  return Math.min(hi, Math.max(lo, n));\n }\n--- a/clamp.test.ts\n+++ b/clamp.test.ts\n@@ -4,3 +4,4 @@\n test('clamp bounds', () => {\n+  assert.equal(clamp(5, 0, 3), 3);\n   assert.equal(clamp(-1, 0, 3), 0);\n```",
+  "role": "reviewer",
+  "workspace": "workspace",
+  "check": "node --test {taskDir}/check.test.ts"
+}

@@ -15,7 +15,7 @@
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { loadSettings, type Settings } from './config.ts';
 import { parseFlow } from './flow.ts';
 import { parseRole } from './roles.ts';
@@ -121,6 +121,9 @@ const spans = await otelSpans({ 'factory.engine': selection!.name });
 const engine = instrument(selection!.engine, spans, pricedCost);
 
 // ---- workspace (rule 18: a worktree per writer) ----
+// The base branch as CI checkouts have it (origin/<base> only), else the local one.
+const baseBranchRef = async (): Promise<string> =>
+  (await git(['rev-parse', '--verify', '--quiet', `origin/${s.baseBranch}`], s.root)).code === 0 ? `origin/${s.baseBranch}` : s.baseBranch;
 let cwd = s.root; let branch: string | undefined = params.branch; let base: string | undefined = params.base_sha;
 if (!resumeEvents) {
   if (flowName === 'change') {
@@ -137,8 +140,7 @@ if (!resumeEvents) {
       cwd = dir;
       await prepareWorkspace(runProcess, cwd, s.workspaceInstall).catch((e) => fail((e as Error).message, 2));
     }
-    const baseRef = (await git(['rev-parse', '--verify', '--quiet', `origin/${s.baseBranch}`], s.root)).code === 0 ? `origin/${s.baseBranch}` : s.baseBranch;
-    base = (await mergeBase(git, cwd, baseRef, 'HEAD')) ?? 'HEAD';
+    base = (await mergeBase(git, cwd, await baseBranchRef(), 'HEAD')) ?? 'HEAD';
   }
 } else if (params.cwd) cwd = params.cwd;
 params = { ...params, flow: flowName, cwd, ...(branch ? { branch } : {}), ...(base ? { base_sha: base } : {}),
@@ -172,6 +174,11 @@ const evaluate = (role: string, text: string, source: string) => evaluateRole(ro
   fake: evalFixture && existsSync(evalFixture) ? instrument(fakeEngine(loadFixture(evalFixture)), spans) : null,
   real: hasCredential(process.env) && selection!.name !== 'fake' ? engine : null,
   models: (params.models ?? s.models[role] ?? s.models.implementer ?? '').split(',').filter(Boolean),
+  // run_evals only (eval flow): the candidate is a file; the baseline is the role as of the base branch.
+  baselineText: flowName !== 'eval' ? undefined : async (role) => {
+    const r = await git(['show', `${base ?? await baseBranchRef()}:${relative(s.root, join(s.agentsDir, `${role}.md`))}`], s.root);
+    return r.code === 0 ? r.stdout : null;
+  },
   print,
 });
 
