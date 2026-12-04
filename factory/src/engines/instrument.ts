@@ -16,6 +16,7 @@ export function instrument(engine: Engine, spans: Spans, cost: CostFn = async ()
       'factory.role': req.role,
       'factory.skill': req.skill ?? 'none',
       'factory.engine': engine.name,
+      'factory.session_path': req.resumeSessionId ? 'resume' : 'cold',
     }, async (set) => {
       const res = await engine.run(req);
       // A fake engine's cost is whatever its fixture says; never re-price it as real spend.
