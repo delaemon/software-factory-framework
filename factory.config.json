@@ -190,6 +190,14 @@
         "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
       },
       {
+        "name": "retries-resume-implementer-only",
+        "claim": "reviewer and QA retries would start cold again, re-reading the repository (mission 1)",
+        "file": "factory/src/graph/run.ts",
+        "find": "...(role !== 'implementer' && attempt > 1 ? { resumeSessionId: s.sessions[nodeId] } : {}),",
+        "replace": "",
+        "test": "node --test factory/test/graph/run.test.ts"
+      },
+      {
         "name": "failed-resume-not-retried-cold",
         "claim": "a resume that fails before any paid work (session gone) would fail the attempt instead of starting cold",
         "file": "factory/src/engines/claude-code.ts",

@@ -177,6 +177,17 @@ test('instrument records factory.session_path on the invoke_agent span', async (
   assert.deepEqual(paths, ['cold', 'resume']);
 });
 
+test('instrument records factory.session_path even when the engine throws', async () => {
+  const { instrument } = await import('../../src/engines/instrument.ts');
+  const { recordingSpans } = await import('../../src/graph/tracing.ts');
+  const spans = recordingSpans();
+  const eng = instrument({ name: 'boom', run: async () => { throw new Error('x'); } } as any, spans);
+  await assert.rejects(eng.run({ role: 'qa', prompt: 'p', cwd: '.', resumeSessionId: 'sid' }));
+  await assert.rejects(eng.run({ role: 'qa', prompt: 'p', cwd: '.' }));
+  const paths = spans.spans.filter((s) => s.name === 'gen_ai.invoke_agent').map((s) => s.attrs['factory.session_path']);
+  assert.deepEqual(paths, ['resume', 'cold']);
+});
+
 test('claude engine: a resumed run that failed for any other reason is not re-run cold (it may have done paid work)', async () => {
   const calls: string[][] = [];
   const run = async (_b: string, args: string[]) => { calls.push(args); return { code: 1, stdout: 'garbled, cut off mid-run', stderr: 'killed', durationMs: 3, timedOut: false }; };
