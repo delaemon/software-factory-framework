@@ -26,7 +26,7 @@ export interface RunDeps {
   flow: Flow;
   engine: Engine;
   engineName: string;
-  roles: (role: string) => { def: RoleDef; model?: string; hash: string };
+  roles: (role: string, ctx?: { risk?: string }) => { def: RoleDef; model?: string; hash: string };
   gates: (tier: Tier) => Promise<GateRun>;
   router: (features: RouteFeatures, ctx: { runId: string; taskId: string }) => Promise<RouteOutcome>;
   actions: Record<string, (ctx: ActionContext) => Promise<NodeResult>>;
@@ -158,8 +158,10 @@ function runOutcome(flow: Flow, s: RunState): { outcome: Outcome; reason?: strin
 async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: number): Promise<NodeResult> {
   const node = deps.flow.nodes[nodeId];
   const role = node.role!;
+  const prior = verdictsByRole(deps.flow, s);
+  const risk = typeof prior.triage?.risk === 'string' ? prior.triage.risk : undefined;
   let r: ReturnType<RunDeps['roles']>;
-  try { r = deps.roles(role); } catch (e) { return { outcome: 'error', reason: `role_missing:${(e as Error).message}` }; }
+  try { r = deps.roles(role, { risk }); } catch (e) { return { outcome: 'error', reason: `role_missing:${(e as Error).message}` }; }
   const inputs: Record<string, string> = {};
   for (const name of node.inputs ?? []) {
     const body = await deps.observe.input(name);
@@ -167,7 +169,6 @@ async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: nu
     if (body === null) return { outcome: 'error', reason: `input_missing:${name}` };
     inputs[name] = body;
   }
-  const prior = verdictsByRole(deps.flow, s);
   delete prior[role];
   const lastGates = s.lastGates && (s.lastGates.failed.length || s.lastGates.didNotRun.length) ? s.lastGates : undefined;
   const prompt = buildPrompt({

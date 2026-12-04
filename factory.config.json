@@ -238,6 +238,7 @@
   "engines": {
     "default": "claude-code",
     "fallbackWithoutKey": "fake",
+    "modelsByRisk": {},
     "models": {
       "planner": "claude-opus-5-5",
       "implementer": "claude-sonnet-5-5",

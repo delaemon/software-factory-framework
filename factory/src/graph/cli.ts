@@ -16,7 +16,7 @@ import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { loadSettings, type Settings } from './config.ts';
+import { loadSettings, resolveModel, type Settings } from './config.ts';
 import { parseFlow } from './flow.ts';
 import { parseRole } from './roles.ts';
 import { runFlow, type RunDeps } from './run.ts';
@@ -157,11 +157,11 @@ const router = makeRouter({
 });
 
 // ---- roles ----
-const roles = (role: string) => {
+const roles = (role: string, ctx?: { risk?: string }) => {
   const file = join(s.agentsDir, `${role}.md`);
   const text = readFileSync(file, 'utf8');
   const def = parseRole(text, file);
-  return { def, model: s.models[def.model] ?? (def.model.startsWith('claude-') ? def.model : undefined),
+  return { def, model: resolveModel(s.models, s.modelsByRisk, def.model, ctx?.risk),
     hash: createHash('sha256').update(text).digest('hex').slice(0, 16) };
 };
 
