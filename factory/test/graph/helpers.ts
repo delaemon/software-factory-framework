@@ -25,7 +25,7 @@ export const verdicts = {
 };
 
 export interface Harness {
-  deps: RunDeps; events: RunEvent[]; features: RouteFeatures[]; engine: ReturnType<typeof fakeEngine>; gateCalls: Tier[];
+  deps: RunDeps; events: RunEvent[]; features: RouteFeatures[]; engine: ReturnType<typeof fakeEngine>; gateCalls: Tier[]; rolesCalls: { role: string; risk?: string }[];
 }
 
 export function harness(o: {
@@ -35,12 +35,13 @@ export function harness(o: {
   const events: RunEvent[] = o.events ?? [];
   const features: RouteFeatures[] = [];
   const gateCalls: Tier[] = [];
+  const rolesCalls: { role: string; risk?: string }[] = [];
   const engine = fakeEngine(o.fixture ?? { responses: Object.fromEntries(Object.entries(verdicts).map(([k, v]) => [k, [v]])) });
   let t = 0;
   const deps: RunDeps = {
     flow: o.flow ?? loadRepoFlow('change'),
     engine, engineName: 'fake',
-    roles: (role) => ({ def: parseRole(readFileSync(join(REPO, 'factory', 'agents', `${role}.md`), 'utf8')), hash: `h-${role}` }),
+    roles: (role, ctx) => { rolesCalls.push({ role, risk: ctx?.risk }); return { def: parseRole(readFileSync(join(REPO, 'factory', 'agents', `${role}.md`), 'utf8')), hash: `h-${role}` }; },
     gates: async (tier) => { gateCalls.push(tier); return (o.gates ?? ((tr) => gate(tr)))(tier, gateCalls.length); },
     router: async (f) => { features.push(f); return o.route ? o.route(f) : { id: `d${features.length}`, choice: f.reason_in ? 'ask' : 'auto', confidence: 0.9, reason: f.reason_in ?? 'ok' }; },
     actions: {
@@ -54,7 +55,7 @@ export function harness(o: {
     cwd: REPO,
     limits: { budgetUsd: o.budgetUsd ?? 100, maxSteps: o.maxSteps ?? 50 },
   };
-  return { deps, events, features, engine, gateCalls };
+  return { deps, events, features, engine, gateCalls, rolesCalls };
 }
 
 export const task = { id: 'issue-1', title: 'Do a thing', body: 'details', issue: 1 };

@@ -18,11 +18,21 @@ export interface Settings {
   dataPaths: { telemetryFlatDir: string; flattenCommand: string };
   fakeFixtures: Record<string, string>;
   maxSteps: number; agentTimeoutMs: number;
-  engineDefault: string; models: Record<string, string>; budgetUsdPerRun: number;
+  engineDefault: string; models: Record<string, string>; modelsByRisk: Record<string, Record<string, string>>; budgetUsdPerRun: number;
   otelEndpoint?: string;
   autoMerge: boolean; includeFactoryChanges: boolean; highRiskRequiresHuman: boolean;
   askBelowConfidence: number; maxAttempts: number;
   queueLabels: string[];
+}
+
+// Per-risk override first; a missing or unrecognised risk falls back to the
+// default model, so an unparsed triage never selects the cheaper one.
+export function resolveModel(models: Record<string, string>, modelsByRisk: Record<string, Record<string, string>>, modelKey: string, risk?: string): string | undefined {
+  const own = (o: object, k: string) => Object.hasOwn(o, k);
+  const byRisk = typeof risk === 'string' && own(modelsByRisk, risk) ? modelsByRisk[risk] : undefined;
+  const o = byRisk && own(byRisk, modelKey) ? byRisk[modelKey] : undefined;
+  const pick = typeof o === 'string' ? o : modelKey;
+  return (own(models, pick) ? models[pick] : undefined) ?? (pick.startsWith('claude-') ? pick : undefined);
 }
 
 export function findRoot(start: string): string | null {
@@ -71,6 +81,7 @@ export function loadSettings(start: string, configPath?: string): Settings {
     agentTimeoutMs: f.agentTimeoutMs ?? 30 * 60 * 1000,
     engineDefault: raw.engines?.default ?? 'claude-code',
     models: raw.engines?.models ?? {},
+    modelsByRisk: raw.engines?.modelsByRisk ?? {},
     budgetUsdPerRun: raw.engines?.budgetUsdPerRun ?? 5,
     otelEndpoint: raw.telemetry?.endpoint,
     autoMerge: raw.autonomy?.autoMerge ?? false,
