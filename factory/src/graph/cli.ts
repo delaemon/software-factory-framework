@@ -186,6 +186,17 @@ const deps: RunDeps = {
     changedPaths: async () => (isolated && base ? changedPaths(git, cwd, base) : []),
     input: async (name) => (s.inputs[name] ? readInput(git, s.root, s.inputs[name], s.dataBranch) : null),
     factoryPaths: s.factoryPaths,
+    priorAsk: async (taskId) => {
+      const last = decisions.filter((d) => d.task_id === taskId && d.choice === 'ask').at(-1);
+      return last ? { reason: last.reason, paths: last.features.paths, diff_fingerprint: last.features.diff_fingerprint } : null;
+    },
+    diffFingerprint: async (paths) => {
+      if (!isolated || !base) throw new Error('no isolated diff to fingerprint');
+      await git(['add', '-A'], cwd);
+      const d = await git(['diff', '--cached', base, '--', ...paths], cwd);
+      if (d.code !== 0) throw new Error('git diff failed');
+      return createHash('sha256').update(d.stdout).digest('hex').slice(0, 16);
+    },
   },
   log: eventLog(s.runsDir, runId),
   now: isoNow, spans, cwd,

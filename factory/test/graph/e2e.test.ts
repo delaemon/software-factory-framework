@@ -92,6 +92,28 @@ test('change flow on the fake engine: isolated worktree, commit on a branch, aut
   assert.match(r.stdout, /\[dry-run\] comment on/, 'posts the sff-verdict comment');
 });
 
+test('a second run of a task whose last ask was weakens_guard on an unchanged diff skips review, through the real wiring', () => {
+  const dir = repo(fixture({ json: { verdict: 'approve', risk: 'low', findings: [], weakens_guard: true } }));
+  const args = ['--task', 'Add a note', '--allow-fake', '--dry-run'];
+  const r1 = cli(dir, args);
+  assert.equal(r1.status, 0, r1.stderr);
+  const d1 = JSON.parse(readFileSync(join(dir, 'decisions', 'decisions.jsonl'), 'utf8').trim().split('\n')[0]);
+  assert.equal(d1.reason, 'hard:weakens_guard');
+  assert.match(d1.features.diff_fingerprint, /^[0-9a-f]{16}$/);
+
+  const r2 = cli(dir, args);
+  assert.equal(r2.status, 0, r2.stderr);
+  const out2 = lastJson(r2.stdout);
+  assert.equal(out2.outcome, 'ask');
+  const events = readFileSync(join(dir, '.factory', 'runs', `${out2.run_id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const review = events.find((e) => e.type === 'node_end' && e.node === 'review');
+  assert.equal(review.reason, 'unchanged_since_ask:weakens_guard');
+  assert.equal(review.cost_usd, 0);
+  const d2 = readFileSync(join(dir, 'decisions', 'decisions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
+  assert.equal(d2.features.reason_in, 'unchanged_since_ask:weakens_guard');
+  assert.match(d2.features.diff_fingerprint, /^[0-9a-f]{16}$/);
+});
+
 test('reviewer keeps requesting changes: three implement attempts, then the router asks', () => {
   const dir = repo(fixture({ json: { verdict: 'request_changes', risk: 'medium', findings: [{ severity: 'major', note: 'no test' }] } }));
   const r = cli(dir, ['--task', 'Add a note', '--allow-fake', '--dry-run']);
@@ -101,9 +123,10 @@ test('reviewer keeps requesting changes: three implement attempts, then the rout
   const d = JSON.parse(readFileSync(join(dir, 'decisions', 'decisions.jsonl'), 'utf8').trim());
   assert.equal(d.choice, 'ask');
   assert.equal(d.features.hard, true);
-  assert.equal(d.features.reason_in, 'attempts_exhausted:implement');
+  // The same findings twice stop the loop: a third implement attempt would fail the same way.
+  assert.match(d.features.reason_in, /^repeat_failure:review:changes_requested\|:no test$/);
   const events = readFileSync(join(dir, '.factory', 'runs', `${out.run_id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.equal(events.filter((e) => e.type === 'node_start' && e.node === 'implement').length, 3);
+  assert.equal(events.filter((e) => e.type === 'node_start' && e.node === 'implement').length, 2);
 });
 
 test('failing gates are fed back and end in a hard ask, never an auto', () => {
