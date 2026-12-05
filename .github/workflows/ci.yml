@@ -78,6 +78,9 @@ jobs:
       - name: "gate: app-load"
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node factory/src/gates/cli.ts --gate app-load --report "$REPORTS/app-load.json"
+      - name: "gate: test-detects-change"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node factory/src/gates/cli.ts --gate test-detects-change --report "$REPORTS/test-detects-change.json"
       - name: "gate: mutation"
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node factory/src/gates/cli.ts --gate mutation --report "$REPORTS/mutation.json"
