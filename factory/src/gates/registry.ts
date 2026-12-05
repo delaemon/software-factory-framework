@@ -8,6 +8,7 @@ import { ciParity } from "./checks/ci-parity.ts";
 import { guardWeakening } from "./checks/guard-weakening.ts";
 import { factoryTests } from "./checks/factory-tests.ts";
 import { appTypecheck, appTest, appContract, appE2e, appLoad } from "./checks/app.ts";
+import { testDetectsChange } from "./checks/test-detects-change.ts";
 import { mutation } from "./checks/mutation.ts";
 import type { Gate } from "./types.ts";
 
@@ -21,6 +22,7 @@ export const GATES: readonly Gate[] = [
   appContract,
   appE2e,
   appLoad,
+  testDetectsChange,
   mutation,
   ciParity,
   guardWeakening,

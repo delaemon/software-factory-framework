@@ -86,6 +86,22 @@
         "replace": "true"
       },
       {
+        "name": "vacuous-test-passes-gate",
+        "claim": "a changed test that passes on the base sources would be accepted as detecting the change",
+        "file": "factory/src/gates/checks/test-detects-change.ts",
+        "find": "if (r.code === 0 && !r.timedOut) vacuous.push(f);",
+        "replace": ";",
+        "test": "node --test factory/test/gates/test-detects-change.test.ts"
+      },
+      {
+        "name": "no-source-change-runs-anyway",
+        "claim": "a diff with only test changes would be judged instead of reported as did-not-run",
+        "file": "factory/src/gates/checks/test-detects-change.ts",
+        "find": "if (all.sources.length === 0) {",
+        "replace": "if (false) {",
+        "test": "node --test factory/test/gates/test-detects-change.test.ts"
+      },
+      {
         "name": "go-ignores-head-sha",
         "claim": "a /factory go given on one commit would merge whatever was pushed after it",
         "file": "factory/src/gates/merge-decision.ts",
