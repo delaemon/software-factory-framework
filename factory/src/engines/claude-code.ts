@@ -110,8 +110,8 @@ export function claudeCodeEngine(opts: ClaudeCodeOptions): Engine {
       // other failure may have done paid work that a zero cost cannot rule out:
       // unparseable output also reads as cost 0.
       if (req.resumeSessionId && !result.ok && result.sessionMissing) {
-        const { resumeSessionId: _drop, ...cold } = req;
-        const second = await attempt({ ...cold, attributes: { ...cold.attributes, 'factory.session_path': 'cold_fallback' } });
+        const { resumeSessionId: _drop, coldPrompt, ...cold } = req;
+        const second = await attempt({ ...cold, prompt: coldPrompt ?? cold.prompt, attributes: { ...cold.attributes, 'factory.session_path': 'cold_fallback' } });
         result = { ...second, durationMs: second.durationMs + result.durationMs };
         delete result.sessionMissing;
         path = 'cold_fallback';

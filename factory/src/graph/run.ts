@@ -13,7 +13,7 @@ import type { RouteFeatures, Risk } from '../router/route.ts';
 import { maxRisk } from '../router/route.ts';
 import { kindOf, pickNext, routeNodeOf } from './flow.ts';
 import { parseVerdict } from './verdict.ts';
-import { buildPrompt } from './prompt.ts';
+import { buildPrompt, diffSince } from './prompt.ts';
 
 export interface RouteOutcome { id: string; choice: 'auto' | 'ask'; confidence: number; reason: string }
 
@@ -64,6 +64,8 @@ export interface RunState {
   history: { node: string; outcome: Outcome }[];
   /** node id -> last engine session id, rebuilt from node_end events on replay. */
   sessions: Record<string, string>;
+  /** node id -> full diff that node last reviewed, rebuilt from node_end events on replay. */
+  seenDiffs: Record<string, string>;
   ended?: { outcome: Outcome; reason?: string };
 }
 
@@ -71,7 +73,7 @@ export interface RunSummary { runId: string; outcome: Outcome; reason?: string; 
 
 function fresh(runId: string, flow: Flow, task: Task, params: Record<string, string>): RunState {
   return { runId, flow: flow.name, task, params, visits: {}, outputs: {}, gates: {}, spend: 0, steps: 0,
-    current: flow.start, budgetHit: false, history: [], sessions: {} };
+    current: flow.start, budgetHit: false, history: [], sessions: {}, seenDiffs: {} };
 }
 
 export function applyStart(s: RunState, e: Extract<RunEvent, { type: 'node_start' }>) {
@@ -87,6 +89,7 @@ export function applyEnd(s: RunState, flow: Flow, e: Extract<RunEvent, { type: '
   if (n && kindOf(n) === 'route' && e.output) s.decision = e.output as RouteOutcome;
   if (e.next_reason?.startsWith('budget_exhausted')) s.budgetHit = true;
   if (e.session_id) s.sessions[e.node] = e.session_id;
+  if (e.seen_diff !== undefined) s.seenDiffs[e.node] = e.seen_diff;
   s.history.push({ node: e.node, outcome: e.outcome });
   s.current = e.next;
   s.pendingReason = e.next_reason;
@@ -155,6 +158,9 @@ function runOutcome(flow: Flow, s: RunState): { outcome: Outcome; reason?: strin
   return { outcome: last.outcome, reason: s.outputs[last.node]?.reason };
 }
 
+/** Roles whose retries continue the previous session instead of starting cold. */
+const RESUMABLE = new Set(['implementer', 'qa', 'reviewer']);
+
 async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: number): Promise<NodeResult> {
   const node = deps.flow.nodes[nodeId];
   const role = node.role!;
@@ -170,23 +176,36 @@ async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: nu
   const prior = verdictsByRole(deps.flow, s);
   delete prior[role];
   const lastGates = s.lastGates && (s.lastGates.failed.length || s.lastGates.didNotRun.length) ? s.lastGates : undefined;
-  const prompt = buildPrompt({
+  const fullDiff = node.diff ? await deps.observe.diff() : undefined;
+  const base = {
     role, task: s.task, attempt, outputSpec: r.def.output, prior,
     gateRun: role === 'implementer' ? lastGates : undefined,
-    diff: node.diff ? await deps.observe.diff() : undefined,
+    diff: fullDiff,
     inputs,
-  });
+  };
+  const prompt = buildPrompt(base);
+  const resumeId = RESUMABLE.has(role) && attempt > 1 ? s.sessions[nodeId] : undefined;
+  // qa/reviewer already hold the task and the earlier diff: send the implementer's summary and what changed since.
+  // A node with inputs gets the full prompt: changed input content must never be dropped.
+  const sendDelta = !!resumeId && role !== 'implementer' && fullDiff !== undefined && !(node.inputs ?? []).length;
+  // Upstream verdicts that guard the merge (implementer summary, current QA verdict for the reviewer) are always re-sent.
+  const resumePrior = Object.fromEntries(['implementer', 'qa'].filter((k) => prior[k] !== undefined).map((k) => [k, prior[k]]));
+  const resumePrompt = sendDelta
+    ? buildPrompt({ ...base, resumed: true, prior: resumePrior, diff: diffSince(s.seenDiffs[nodeId] ?? '', fullDiff!), inputs: {} })
+    : prompt;
+  const seenDiff = fullDiff;
   const remaining = Math.max(0, deps.limits.budgetUsd - s.spend);
   const res = await deps.engine.run({
-    role, prompt, cwd: deps.cwd, model: r.model, maxTurns: r.def.maxTurns, budgetUsd: remaining,
+    role, prompt: resumePrompt, coldPrompt: sendDelta ? prompt : undefined, cwd: deps.cwd, model: r.model, maxTurns: r.def.maxTurns, budgetUsd: remaining,
     allowedTools: r.def.allowedTools, skill: node.skill, systemPrompt: r.def.body, timeoutMs: deps.limits.timeoutMs,
     resumeSessionId: role === 'implementer' && attempt > 1 ? s.sessions[nodeId] : undefined,
+    ...(sendDelta ? { resumeSessionId: resumeId } : {}),
     attributes: { 'factory.run_id': s.runId, 'factory.node': nodeId, 'factory.flow': deps.flow.name, 'factory.task_id': s.task.id, 'factory.attempt': String(attempt) },
   });
   if (!res.ok) return { outcome: res.error?.startsWith('budget_exceeded') ? 'budget' : 'error', reason: `engine:${res.error ?? 'failed'}`, costUsd: res.costUsd, sessionId: res.sessionId };
   const v = parseVerdict(role, res.text);
-  if (!v.ok) return { outcome: 'error', reason: v.error, costUsd: res.costUsd, sessionId: res.sessionId };
-  return { outcome: v.outcome, output: v.value, reason: v.reason, costUsd: res.costUsd, sessionId: res.sessionId };
+  if (!v.ok) return { outcome: 'error', reason: v.error, costUsd: res.costUsd, sessionId: res.sessionId, seenDiff };
+  return { outcome: v.outcome, output: v.value, reason: v.reason, costUsd: res.costUsd, sessionId: res.sessionId, seenDiff };
 }
 
 async function execNode(deps: RunDeps, s: RunState, nodeId: string, attempt: number): Promise<NodeResult> {
@@ -260,7 +279,7 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       if (s.steps + 1 >= deps.limits.maxSteps && next.to !== null) next = { to: null, reason: `step_cap:${deps.limits.maxSteps}` };
 
       const endEv = { type: 'node_end' as const, run_id: s.runId, ts: deps.now(), node: nodeId, outcome: res.outcome,
-        output: res.output, reason: res.reason, cost_usd: cost, next: next.to, next_reason: next.reason, session_id: res.sessionId };
+        output: res.output, reason: res.reason, cost_usd: cost, next: next.to, next_reason: next.reason, session_id: res.sessionId, seen_diff: res.seenDiff };
       deps.log.append(endEv);
       applyEnd(s, flow, endEv);
     }

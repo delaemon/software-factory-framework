@@ -45,14 +45,14 @@ function applyEdit(cwd: string, e: FakeEdit) {
   writeFileSync(target, before.replace(e.replace.from, e.replace.to));
 }
 
-export function fakeEngine(fixture: FakeFixture): Engine & { calls: { role: string; prompt: string; resumeSessionId?: string }[] } {
+export function fakeEngine(fixture: FakeFixture): Engine & { calls: { role: string; prompt: string; resumeSessionId?: string; coldPrompt?: string }[] } {
   const consumed = new Set<FakeResponse>();
-  const calls: { role: string; prompt: string; resumeSessionId?: string }[] = [];
+  const calls: { role: string; prompt: string; resumeSessionId?: string; coldPrompt?: string }[] = [];
   return {
     name: 'fake',
     calls,
     async run(req) {
-      calls.push({ role: req.role, prompt: req.prompt, resumeSessionId: req.resumeSessionId });
+      calls.push({ role: req.role, prompt: req.prompt, resumeSessionId: req.resumeSessionId, coldPrompt: req.coldPrompt });
       const haystack = `${req.systemPrompt ?? ''}\n${req.prompt}`;
       const matching = (fixture.responses[req.role] ?? []).filter((r) => {
         const m = r.match === undefined ? [] : Array.isArray(r.match) ? r.match : [r.match];

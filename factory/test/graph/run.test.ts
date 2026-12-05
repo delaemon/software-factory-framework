@@ -47,6 +47,48 @@ test('implement retries resume the previous attempt session; first attempt and o
   assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), flow).sessions['implement'], ends.at(-1).session_id);
 });
 
+test('qa and reviewer retries resume their previous session with only the incremental diff; cold keeps the full prompt', async () => {
+  const qaFail = { json: { verified: false, summary: 'no', evidence: [] } };
+  const revFail = { json: { verdict: 'request_changes', risk: 'low', findings: [] } };
+  const h = harness({ fixture: fx({ qa: [qaFail, verdicts.qa, verdicts.qa], reviewer: [revFail, verdicts.reviewer] }) });
+  const A = 'diff --git a/a.ts b/a.ts\n+one\n', B = 'diff --git a/b.ts b/b.ts\n+two\n', C = 'diff --git a/b.ts b/b.ts\n+three\n';
+  let n = 0;
+  // Order of diff reads: qa1, qa2, review1, qa3, review2.
+  h.deps.observe.diff = async () => [A, A + B, A + B, A + C, A + C][Math.min(n++, 4)];
+  const s = await runFlow(h.deps, { runId: 'r2q', task });
+  assert.equal(s.outcome, 'pass');
+  const qa = h.engine.calls.filter((c) => c.role === 'qa');
+  const rev = h.engine.calls.filter((c) => c.role === 'reviewer');
+  assert.equal(qa.length, 3); assert.equal(rev.length, 2);
+  for (const [calls, role] of [[qa, 'qa'], [rev, 'reviewer']] as const) {
+    assert.equal(calls[0].resumeSessionId, undefined, `${role} first attempt is cold`);
+    assert.equal(calls[0].coldPrompt, undefined);
+    assert.equal(calls[1].resumeSessionId, 'fake-' + role + '-' + (h.engine.calls.indexOf(calls[0]) + 1));
+    assert.match(calls[1].prompt, /resumed session/);
+    assert.match(calls[1].prompt, /Changes since your last review/);
+    assert.doesNotMatch(calls[1].prompt, /# Task issue-1/, 'task body is not re-sent');
+    assert.match(calls[1].prompt, /implementer/);
+    assert.ok(calls[1].coldPrompt?.includes('# Task issue-1') && calls[1].coldPrompt.includes('## Diff under review'), 'cold fallback carries the full prompt');
+  }
+  // The resumed reviewer still sees the current QA verdict (a merge guard), not just the implementer's summary.
+  assert.match(rev[1].prompt, /- qa: \{"verified":true/);
+  assert.doesNotMatch(qa[1].prompt, /- qa:/, 'a node never sees its own earlier verdict');
+  // qa saw A on attempt 1 and A+B on attempt 2: only B is new.
+  assert.match(qa[1].prompt, /b\.ts/);
+  assert.doesNotMatch(qa[1].prompt, /diff --git a\/a\.ts/);
+  // The seen diff lives on the event log, so a replayed run computes the same increment.
+  assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), loadRepoFlow('change')).seenDiffs.qa, A + C);
+});
+
+test('diffSince: unchanged, new, changed and reverted files', async () => {
+  const { diffSince } = await import('../../src/graph/prompt.ts');
+  const a = 'diff --git a/a b/a\n+1\n', b = 'diff --git a/b b/b\n+2\n';
+  assert.match(diffSince(a, a), /no changes/);
+  assert.equal(diffSince(a, a + b), b);
+  assert.match(diffSince(a + b, a), /reverted since your last review: a\/b b\/b/);
+  assert.equal(diffSince(a, 'diff --git a/a b/a\n+9\n'), 'diff --git a/a b/a\n+9\n');
+});
+
 test('attempt cap: gates that never pass route with attempts_exhausted after 3 implements', async () => {
   const h = harness({ gates: (tier) => gate(tier, ['tests']) });
   const s = await runFlow(h.deps, { runId: 'r3', task });

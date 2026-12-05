@@ -99,6 +99,18 @@ test('buildArgs adds --resume only when a session id is given', () => {
   assert.ok(!buildArgs({ role: 'r', prompt: 'P', cwd: '.' }).includes('--resume'));
 });
 
+test('claude engine: a cold fallback re-sends coldPrompt (the full prompt), not the resume delta', async () => {
+  const prompts: string[] = [];
+  const run: ProcRunner = async (_c, args) => {
+    prompts.push(args[args.indexOf('-p') + 1]);
+    if (args.includes('--resume')) return { code: 1, stdout: '', stderr: 'No conversation found with session ID: old', durationMs: 3, timedOut: false };
+    return { code: 0, stdout: SAMPLE, stderr: '', durationMs: 5, timedOut: false };
+  };
+  const r = await claudeCodeEngine({ run }).run({ role: 'r', prompt: 'delta', coldPrompt: 'full', cwd: '.', resumeSessionId: 'old' });
+  assert.equal(r.sessionPath, 'cold_fallback');
+  assert.deepEqual(prompts, ['delta', 'full']);
+});
+
 test('claude engine: resume path, and a free failed resume falls back cold exactly once', async () => {
   const calls: string[][] = [];
   const envs: NodeJS.ProcessEnv[] = [];
