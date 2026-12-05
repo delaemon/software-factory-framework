@@ -6,6 +6,12 @@
 //  2. auto merge that survives     => nothing (no "correct" verdict exists)
 //  3. ask on attempts_exhausted, later a merged non-bot PR closing the issue
 //     that touches code (not *.md / docs/**) => needed
+//  4. ask on hard:high_risk_requires_human / hard:weakens_guard, judged by what
+//     happened to the factory's PR for that issue: closed unmerged, code pushed
+//     after the ask, or reverted/hot-fixed in the window => needed; merged as-is
+//     (no commits after the ask) and the window passed clean => unneeded.
+//     Note: learn.ts skips features.hard decisions, so these resolutions move
+//     ask_precision but not router thresholds.
 // Already-resolved decisions are skipped, except auto -> wrong_auto (the same
 // transition applyResolution allows).
 import type { DecisionRecord, Resolution } from './decide.ts';
@@ -20,6 +26,13 @@ export interface FactoryMerge {
  * "not a bot" alone would count the factory's own next attempt as a human fix.
  */
 export interface HumanFix { issue: number; pr: number; mergedAt: string; authorIsBot: boolean; headRef?: string; paths: string[] }
+
+export interface AskedPr {
+  issue: number; pr: number; createdAt?: string; closedAt: string; mergedAt?: string; closedByBot?: boolean;
+  revertedBy?: { sha: string; at: string }; hotfixedBy?: { pr: number; at: string };
+  commits: { sha: string; at: string; paths: string[] }[];
+}
+export const HARD_PR_ASKS = ['hard:high_risk_requires_human', 'hard:weakens_guard'];
 
 const DAY = 86_400_000;
 
@@ -42,7 +55,7 @@ const within = (event: string, from: number, now: number, windowMs: number) => {
 };
 
 export function inferResolutions(
-  decisions: DecisionRecord[], merges: FactoryMerge[], fixes: HumanFix[], nowMs: number, windowDays = 7,
+  decisions: DecisionRecord[], merges: FactoryMerge[], fixes: HumanFix[], nowMs: number, windowDays = 7, asked: AskedPr[] = [],
 ): { id: string; resolution: Resolution }[] {
   const windowMs = windowDays * DAY;
   const out: { id: string; resolution: Resolution }[] = [];
@@ -68,6 +81,25 @@ export function inferResolutions(
     } else if (d.choice === 'ask' && d.resolution === null && d.reason.startsWith('hard:attempts_exhausted')) {
       const fix = fixes.find((f) => f.issue === n && !f.authorIsBot && !(f.headRef ?? '').startsWith('factory/') && Date.parse(f.mergedAt) >= dts && f.paths.some(isCodePath));
       if (fix) out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'needed', note: `human fix PR #${fix.pr} touched code` } });
+    } else if (d.choice === 'ask' && d.resolution === null && HARD_PR_ASKS.some((r) => d.reason.startsWith(r))) {
+      // The ask belongs to a PR that was open when it was raised, not to an older
+      // stale attempt or a later replacement.
+      const pr = asked.filter((a) => a.issue === n && Date.parse(a.closedAt) >= dts && !(a.createdAt && Date.parse(a.createdAt) > dts))
+        .sort((x, y) => Date.parse(x.closedAt) - Date.parse(y.closedAt))[0];
+      if (!pr) continue;
+      if (!pr.mergedAt && pr.closedByBot) continue; // the factory closing its own PR is not a human rejection
+      const after = pr.commits.filter((c) => Date.parse(c.at) > dts);
+      const merged = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
+      let cause: string | null = null;
+      if (!pr.mergedAt) cause = 'closed unmerged';
+      else if (after.some((c) => c.paths.some(isCodePath))) cause = 'code pushed after ask';
+      else if (Number.isFinite(merged) && pr.revertedBy && within(pr.revertedBy.at, merged, nowMs, windowMs)) cause = 'reverted';
+      else if (Number.isFinite(merged) && pr.hotfixedBy && within(pr.hotfixedBy.at, merged, nowMs, windowMs)) cause = 'hot-fixed';
+      const bad = cause !== null;
+      if (!bad && (after.length > 0 || !Number.isFinite(merged) || nowMs < merged + windowMs)) continue;
+      const days = Math.floor((nowMs - merged) / DAY);
+      out.push({ id: d.id, resolution: { by: 'outcome', verdict: bad ? 'needed' : 'unneeded',
+        note: `PR #${pr.pr} ${bad ? cause : `merged as-is, survived ${days} days`}` } });
     }
   }
   return out;

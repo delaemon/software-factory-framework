@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix } from '../../src/router/outcomes.ts';
+import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix, type AskedPr } from '../../src/router/outcomes.ts';
 import type { DecisionRecord } from '../../src/router/decide.ts';
 
 const dec = (o: Partial<DecisionRecord>): DecisionRecord => ({
@@ -48,4 +48,46 @@ test('exhausted ask + human code fix => needed; docs-only or bot fix => nothing'
 test('parseRevertedShas reads git log output', () => {
   const log = 'aaa\x002026-12-03T00:00:00Z\x00Revert "x"\n\nThis reverts commit 1234567890abcdef.\n\x1e\nbbb\x002026-12-01T00:00:00Z\x00plain\x1e';
   assert.deepEqual(parseRevertedShas(log), [{ reverted: '1234567890abcdef', sha: 'aaa', at: '2026-12-03T00:00:00Z' }]);
+});
+
+const hardAsk = dec({ choice: 'ask', reason: 'hard:high_risk_requires_human', ts: '2026-12-01T00:00:00Z' });
+const apr = (o: Partial<AskedPr> = {}): AskedPr => ({ issue: 5, pr: 7, closedAt: '2026-12-02T00:00:00Z', mergedAt: '2026-12-02T00:00:00Z', commits: [], ...o });
+const verdict = (d: DecisionRecord, a: AskedPr, now = NOW) => inferResolutions([d], [], [], now, 7, [a])[0]?.resolution.verdict;
+const LATER = Date.parse('2026-12-20T00:00:00Z');
+
+test('hard ask, PR merged as-is and window passed clean => unneeded (both hard reasons)', () => {
+  assert.equal(verdict(hardAsk, apr(), LATER), 'unneeded');
+  assert.equal(verdict(dec({ choice: 'ask', reason: 'hard:weakens_guard' }), apr(), LATER), 'unneeded');
+  assert.equal(verdict(hardAsk, apr({ commits: [{ sha: 'a', at: '2026-11-30T00:00:00Z', paths: ['x.ts'] }] }), LATER), 'unneeded');
+});
+
+test('hard ask, window still open or docs-only commits after ask => nothing', () => {
+  assert.equal(verdict(hardAsk, apr()), undefined);
+  const docs = apr({ commits: [{ sha: 'a', at: '2026-12-01T12:00:00Z', paths: ['README.md'] }] });
+  assert.equal(verdict(hardAsk, docs, LATER), undefined);
+});
+
+test('hard ask, PR closed unmerged / code pushed after ask / reverted / hot-fixed => needed', () => {
+  assert.equal(verdict(hardAsk, apr({ mergedAt: undefined })), 'needed');
+  const code = apr({ commits: [{ sha: 'a', at: '2026-12-01T12:00:00Z', paths: ['apps/a.ts'] }] });
+  assert.equal(verdict(hardAsk, code, LATER), 'needed');
+  assert.equal(verdict(hardAsk, apr({ revertedBy: { sha: 'r', at: '2026-12-03T00:00:00Z' } })), 'needed');
+  assert.equal(verdict(hardAsk, apr({ hotfixedBy: { pr: 9, at: '2026-12-03T00:00:00Z' } })), 'needed');
+});
+
+test('hard ask with several PRs on one issue: only the PR open at ask time counts; bot-closed is ignored', () => {
+  const stale = apr({ pr: 3, createdAt: '2026-11-01T00:00:00Z', closedAt: '2026-11-02T00:00:00Z' }); // closed before the ask
+  const replacement = apr({ pr: 9, createdAt: '2026-12-03T00:00:00Z', closedAt: '2026-12-04T00:00:00Z' }); // opened after the ask
+  const mine = apr({ pr: 7, createdAt: '2026-11-30T00:00:00Z', mergedAt: undefined, closedAt: '2026-12-02T00:00:00Z' });
+  const r = inferResolutions([hardAsk], [], [], NOW, 7, [stale, replacement, mine]);
+  assert.equal(r.length, 1);
+  assert.match(r[0].resolution.note, /#7/);
+  assert.equal(inferResolutions([hardAsk], [], [], NOW, 7, [replacement]).length, 0);
+  assert.equal(verdict(hardAsk, apr({ mergedAt: undefined, closedByBot: true })), undefined);
+});
+
+test('hard ask: other issue, already resolved, or auto decision are untouched', () => {
+  assert.equal(verdict(hardAsk, apr({ issue: 6 })), undefined);
+  assert.equal(verdict({ ...hardAsk, resolution: { by: 'human', verdict: 'needed', note: '' } }, apr({ mergedAt: undefined })), undefined);
+  assert.equal(verdict(dec({ choice: 'auto' }), apr({ mergedAt: undefined })), undefined);
 });

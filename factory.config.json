@@ -86,6 +86,14 @@
         "replace": "true"
       },
       {
+        "name": "hard-ask-verdict-swapped",
+        "claim": "a closed-unmerged or code-pushed high-risk ask would be recorded as unneeded, teaching the router the opposite of what happened",
+        "file": "factory/src/router/outcomes.ts",
+        "find": "verdict: bad ? 'needed' : 'unneeded'",
+        "replace": "verdict: bad ? 'unneeded' : 'needed'",
+        "test": "node --test factory/test/router/outcomes.test.ts"
+      },
+      {
         "name": "go-ignores-head-sha",
         "claim": "a /factory go given on one commit would merge whatever was pushed after it",
         "file": "factory/src/gates/merge-decision.ts",

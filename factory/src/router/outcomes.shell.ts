@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { parseDecisions } from './decide.ts';
 import { applyResolution } from './resolve.ts';
-import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix } from './outcomes.ts';
+import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix, type AskedPr, HARD_PR_ASKS } from './outcomes.ts';
 import { loadSettings } from '../graph/config.ts';
 
 const { values } = parseArgs({ options: { days: { type: 'string' }, decisions: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
@@ -49,7 +49,31 @@ try {
       fixes.push({ issue, pr: p.number, mergedAt: p.merged_at, authorIsBot: p.user?.type === 'Bot', headRef: p.head?.ref, paths: files.map((f) => f.filename) });
     }
   }
-  const found = inferResolutions(decisions, merges, fixes, Date.now(), Number(values.days ?? 7));
+  const hardAsks = new Map<number, number>(); // issue -> earliest unresolved hard ask
+  for (const d of decisions) {
+    if (d.choice !== 'ask' || d.resolution !== null || !HARD_PR_ASKS.some((r) => d.reason.startsWith(r))) continue;
+    const n = Number(d.task_id.match(/^issue-(\d+)$/)?.[1]); if (!n) continue;
+    hardAsks.set(n, Math.min(hardAsks.get(n) ?? Infinity, Date.parse(d.ts)));
+  }
+  const asked: AskedPr[] = [];
+  for (const p of prs) {
+    const issue = Number(String(p.head?.ref ?? '').match(/^factory\/(\d+)-/)?.[1]);
+    if (!issue || !hardAsks.has(issue) || !p.closed_at) continue;
+    const since = hardAsks.get(issue)!;
+    const list: any[] = JSON.parse(sh('gh', ['api', '--paginate', '--slurp', `repos/{owner}/{repo}/pulls/${p.number}/commits?per_page=100`])).flat();
+    const commits: AskedPr['commits'] = [];
+    for (const c of list) {
+      const at = c.commit?.committer?.date ?? c.commit?.author?.date ?? '';
+      if (!(Date.parse(at) > since)) continue;
+      if ((c.parents?.length ?? 0) > 1) continue; // "Update branch" merges carry main's files, not a human edit
+      const det = JSON.parse(sh('gh', ['api', `repos/{owner}/{repo}/commits/${c.sha}`]));
+      commits.push({ sha: c.sha, at, paths: (det.files ?? []).map((f: any) => f.filename) });
+    }
+    const mm = merges.find((x) => x.pr === p.number);
+    const closedByBot = p.merged_at ? undefined : JSON.parse(sh('gh', ['api', `repos/{owner}/{repo}/issues/${p.number}`])).closed_by?.type === 'Bot';
+    asked.push({ issue, pr: p.number, createdAt: p.created_at, closedByBot, closedAt: p.closed_at, mergedAt: p.merged_at ?? undefined, revertedBy: mm?.revertedBy, hotfixedBy: mm?.hotfixedBy, commits });
+  }
+  const found = inferResolutions(decisions, merges, fixes, Date.now(), Number(values.days ?? 7), asked);
   let applied = 0;
   for (const { id, resolution } of found) {
     const r = applyResolution(text, id, resolution);
