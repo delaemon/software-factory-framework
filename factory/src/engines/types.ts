@@ -13,6 +13,8 @@ export interface EngineRequest {
   attributes?: Record<string, string>;
   /** Additive: continue this previous session (claude --resume) instead of starting cold. */
   resumeSessionId?: string;
+  /** Additive: the full prompt to use if the resumed session is gone and the engine falls back cold. */
+  coldPrompt?: string;
 }
 
 export interface EngineUsage { input: number; output: number; cacheRead: number; cacheWrite: number }
