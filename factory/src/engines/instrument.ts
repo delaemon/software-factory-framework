@@ -6,6 +6,13 @@ import type { Spans } from '../graph/tracing.ts';
 
 export type CostFn = (model: string, usage: { input: number; output: number; cacheRead: number; cacheWrite: number }) => Promise<number | null>;
 
+/** Refine the requested label with what the engine actually did. */
+export function resumeLabel(requested: string, path: string | undefined): string {
+  if (requested !== 'resume_requested') return requested;
+  if (path === 'resume') return 'resumed';
+  return path === 'cold_fallback' ? 'cold:session_missing' : 'cold:no_session_recorded';
+}
+
 export function instrument(engine: Engine, spans: Spans, cost: CostFn = async () => null): Engine {
   return {
     name: engine.name,
@@ -31,6 +38,7 @@ export function instrument(engine: Engine, spans: Spans, cost: CostFn = async ()
         'factory.cost_source': priced === null ? 'engine' : 'price_table',
         'factory.ok': res.ok,
         'factory.session_path': res.sessionPath ?? 'cold',
+        ...(req.attributes?.['factory.resume'] ? { 'factory.resume': resumeLabel(String(req.attributes['factory.resume']), res.sessionPath) } : {}),
         ...(res.error ? { 'error.type': res.error.slice(0, 120) } : {}),
       });
       return { ...res, costUsd };

@@ -267,6 +267,20 @@ test("resume_share counts a cold_fallback retry against resume; null when there 
   assert.equal(out2.report!.headline["implementer.resume_share"], null);
 });
 
+test("implementer_resume breaks implementer cost down by factory.resume", async () => {
+  const ws = workspace();
+  const call = (id: string, resume: string, cost: number) => ({ trace: "A", id, parent: "A-run", name: "gen_ai.invoke_agent", startMs: 1, durMs: 1,
+    attrs: { "gen_ai.request.model": "claude-sonnet-5-5", "factory.role": "implementer", "factory.engine": "claude-code", "factory.resume": resume, "factory.cost_usd": cost } });
+  writeDataset(ws.cfg.rawDir, ws.cfg.decisionsFile, [
+    call("A-x1", "resumed", 0.1), call("A-x2", "resumed", 0.2), call("A-x3", "cold:no_session_recorded", 0.4),
+  ]);
+  const out = await analyze({ cfg: ws.cfg, clock: DAY1, out: quiet });
+  const q = rows(out.report!, "implementer_resume");
+  assert.equal(find(q, { resume: "resumed" }).calls, 2);
+  assert.equal(find(q, { resume: "cold:no_session_recorded" }).calls, 1);
+  assert.equal(find(q, { resume: "cold:no_session_recorded" }).cost_usd, 0.4);
+});
+
 test("claude_code_usage carries session_path and attempt columns", async () => {
   const { report } = await fixtureReport();
   const cc = rows(report, "claude_code_usage");

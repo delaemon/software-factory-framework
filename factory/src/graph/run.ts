@@ -155,6 +155,13 @@ function runOutcome(flow: Flow, s: RunState): { outcome: Outcome; reason?: strin
   return { outcome: last.outcome, reason: s.outputs[last.node]?.reason };
 }
 
+/** Why an implementer call is (or is asked to be) cold. 'resume_requested' is refined by the engine result in instrument.ts. */
+export function coldReason(s: RunState, nodeId: string, attempt: number): string {
+  if (attempt <= 1) return 'cold:first_attempt';
+  if (s.sessions[nodeId]) return 'resume_requested';
+  return s.outputs[nodeId]?.outcome === 'error' ? 'cold:error_before_session' : 'cold:no_session_recorded';
+}
+
 async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: number): Promise<NodeResult> {
   const node = deps.flow.nodes[nodeId];
   const role = node.role!;
@@ -181,7 +188,8 @@ async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: nu
     role, prompt, cwd: deps.cwd, model: r.model, maxTurns: r.def.maxTurns, budgetUsd: remaining,
     allowedTools: r.def.allowedTools, skill: node.skill, systemPrompt: r.def.body, timeoutMs: deps.limits.timeoutMs,
     resumeSessionId: role === 'implementer' && attempt > 1 ? s.sessions[nodeId] : undefined,
-    attributes: { 'factory.run_id': s.runId, 'factory.node': nodeId, 'factory.flow': deps.flow.name, 'factory.task_id': s.task.id, 'factory.attempt': String(attempt) },
+    attributes: { 'factory.run_id': s.runId, 'factory.node': nodeId, 'factory.flow': deps.flow.name, 'factory.task_id': s.task.id, 'factory.attempt': String(attempt),
+      ...(role === 'implementer' ? { 'factory.resume': coldReason(s, nodeId, attempt) } : {}) },
   });
   if (!res.ok) return { outcome: res.error?.startsWith('budget_exceeded') ? 'budget' : 'error', reason: `engine:${res.error ?? 'failed'}`, costUsd: res.costUsd, sessionId: res.sessionId };
   const v = parseVerdict(role, res.text);

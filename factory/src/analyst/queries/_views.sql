@@ -15,6 +15,7 @@ CREATE VIEW agent_calls AS
          coalesce(a(s.attrs, 'factory.skill'), 'none') AS skill,
          a(s.attrs, 'factory.engine') AS engine,
          coalesce(a(s.attrs, 'factory.session_path'), '(none)') AS session_path,
+         coalesce(a(s.attrs, 'factory.resume'), '(none)') AS resume,
          n.attempt AS attempt,
          coalesce(an(s.attrs, 'gen_ai.usage.input_tokens'), 0) AS input,
          coalesce(an(s.attrs, 'gen_ai.usage.output_tokens'), 0) AS output,

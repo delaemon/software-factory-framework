@@ -13,9 +13,11 @@ export interface ClaudeCodeOptions {
   defaultTimeoutMs?: number;
   otelEndpoint?: string;
   env?: NodeJS.ProcessEnv;
+  /** Injected id generator (randomness lives in the shell). Cold calls pre-assign a session id so a timed-out attempt can still be resumed. */
+  newSessionId?: () => string;
 }
 
-export function buildArgs(req: EngineRequest, defaults: { model?: string; maxTurns?: number } = {}): string[] {
+export function buildArgs(req: EngineRequest, defaults: { model?: string; maxTurns?: number } = {}, sessionId?: string): string[] {
   const model = req.model ?? defaults.model;
   const maxTurns = req.maxTurns ?? defaults.maxTurns;
   const args = ['-p', req.prompt, '--output-format', 'json'];
@@ -23,6 +25,7 @@ export function buildArgs(req: EngineRequest, defaults: { model?: string; maxTur
   if (maxTurns) args.push('--max-turns', String(maxTurns));
   if (req.systemPrompt) args.push('--append-system-prompt', req.systemPrompt);
   if (req.resumeSessionId) args.push('--resume', req.resumeSessionId);
+  else if (sessionId) args.push('--session-id', sessionId);
   if (req.allowedTools && req.allowedTools.length) args.push('--allowedTools', req.allowedTools.join(','));
   // Defence in depth only: the orchestrator re-checks spend after the call (rule 19).
   if (req.budgetUsd !== undefined && req.budgetUsd > 0) args.push('--max-budget-usd', req.budgetUsd.toFixed(4));
@@ -83,14 +86,17 @@ export function claudeCodeEngine(opts: ClaudeCodeOptions): Engine {
   const SESSION_MISSING = /No conversation found with session ID/i;
   async function attempt(req: EngineRequest): Promise<EngineResult & { sessionMissing?: boolean }> {
     const model = req.model ?? opts.defaultModel ?? 'default';
-    const args = buildArgs(req, { model: opts.defaultModel, maxTurns: opts.defaultMaxTurns });
+    const assigned = !req.resumeSessionId && opts.newSessionId ? opts.newSessionId() : undefined;
+    const args = buildArgs(req, { model: opts.defaultModel, maxTurns: opts.defaultMaxTurns }, assigned);
     const proc = await opts.run(opts.bin ?? 'claude', args, {
       cwd: req.cwd,
       env: buildEnv(opts.env ?? process.env, req, opts.otelEndpoint),
       timeoutMs: req.timeoutMs ?? opts.defaultTimeoutMs,
     });
+    // The id the process was given survives failure paths, so the next attempt can resume.
+    const sessionId = assigned ?? req.resumeSessionId;
     if (proc.timedOut) {
-      return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: 'timeout' };
+      return { ok: false, text: '', model, sessionId, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: 'timeout' };
     }
     if (proc.spawnError) {
       return { ok: false, text: '', model, usage: { ...ZERO_USAGE }, costUsd: 0, durationMs: proc.durationMs, error: `spawn failed: ${proc.spawnError}` };
@@ -99,6 +105,8 @@ export function claudeCodeEngine(opts: ClaudeCodeOptions): Engine {
     const result: EngineResult & { sessionMissing?: boolean } = { ...parsed, durationMs: proc.durationMs };
     if (proc.code !== 0 && result.ok) { result.ok = false; result.error = `claude exited ${proc.code}`; }
     if (proc.code !== 0 && SESSION_MISSING.test(`${proc.stderr}\n${proc.stdout}`)) result.sessionMissing = true;
+    // A gone session must not be handed back as if it were recorded.
+    else if (!result.sessionId) result.sessionId = sessionId;
     return result;
   }
   return {

@@ -23,6 +23,7 @@ import { runFlow, type RunDeps } from './run.ts';
 import type { Task, RunEvent } from './types.ts';
 import { eventLog, isoNow, newDecisionId, newRunId } from './runtime.shell.ts';
 import { otelSpans, pricedCost } from './tracing.ts';
+import { randomUUID } from 'node:crypto';
 import { runProcess } from '../engines/process.shell.ts';
 import { claudeCodeEngine } from '../engines/claude-code.ts';
 import { fakeEngine, loadFixture } from '../engines/fake.ts';
@@ -104,7 +105,7 @@ if (resumeEvents) {
 const allowFake = !!a['allow-fake'];
 const fixturePath = a.fixture ?? params.fixture ?? s.fakeFixtures[flowName];
 const factories: Record<string, () => Engine> = {
-  'claude-code': () => claudeCodeEngine({ run: runProcess, otelEndpoint: s.otelEndpoint, defaultTimeoutMs: s.agentTimeoutMs }),
+  'claude-code': () => claudeCodeEngine({ run: runProcess, otelEndpoint: s.otelEndpoint, defaultTimeoutMs: s.agentTimeoutMs, newSessionId: randomUUID }),
   fake: () => {
     if (!fixturePath || !existsSync(fixturePath)) throw new EngineSelectionError(`fake engine needs a fixture (--fixture, or factory.fakeFixtures.${flowName})`);
     return fakeEngine(loadFixture(fixturePath));

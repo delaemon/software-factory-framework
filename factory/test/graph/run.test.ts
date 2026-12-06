@@ -172,6 +172,17 @@ test('spans: factory.run > factory.node > gen_ai.invoke_agent with contract attr
   assert.equal(call.attrs['gen_ai.system'], 'fake');
 });
 
+test('implementer invoke_agent spans carry factory.resume; other roles do not', async () => {
+  const spans = recordingSpans();
+  const h = harness({ spans, gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []) });
+  h.deps.engine = instrument(h.deps.engine, spans);
+  await runFlow(h.deps, { runId: 'r11r', task });
+  const calls = spans.spans.filter((x) => x.name === 'gen_ai.invoke_agent');
+  assert.deepEqual(calls.filter((c) => c.attrs['factory.role'] === 'implementer').map((c) => c.attrs['factory.resume']),
+    ['cold:first_attempt', 'resumed', 'resumed']);
+  assert.ok(calls.filter((c) => c.attrs['factory.role'] !== 'implementer').every((c) => !('factory.resume' in c.attrs)));
+});
+
 test('a missing named input is an error, not an empty prompt', async () => {
   const h = harness({ flow: loadRepoFlow('improve') });
   h.deps.observe.input = async () => null;
