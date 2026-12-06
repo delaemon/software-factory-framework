@@ -184,3 +184,44 @@ test('claude engine: a resumed run that failed for any other reason is not re-ru
   assert.equal(calls.length, 1, 'no second, cold call');
   assert.equal(r.ok, false); assert.equal(r.sessionPath, 'resume');
 });
+
+test('claude engine: a cold call pre-assigns a session id that survives a timeout, so the retry can resume', async () => {
+  const run = stub('', { timedOut: true });
+  const t = await claudeCodeEngine({ run, newSessionId: () => 'uuid-1' }).run({ role: 'r', prompt: 'p', cwd: '.' });
+  assert.equal(t.error, 'timeout');
+  assert.equal(t.sessionId, 'uuid-1');
+  assert.equal(run.last.args[run.last.args.indexOf('--session-id') + 1], 'uuid-1');
+  const bad = await claudeCodeEngine({ run: stub('garbage'), newSessionId: () => 'uuid-2' }).run({ role: 'r', prompt: 'p', cwd: '.' });
+  assert.equal(bad.ok, false); assert.equal(bad.sessionId, 'uuid-2');
+  const r = stub('', { timedOut: true });
+  const resumed = await claudeCodeEngine({ run: r, newSessionId: () => 'uuid-3' }).run({ role: 'r', prompt: 'p', cwd: '.', resumeSessionId: 'old' });
+  assert.equal(resumed.sessionId, 'old');
+  assert.ok(!r.last.args.includes('--session-id'));
+  // A session that is gone is not handed back as recorded.
+  const noId = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'x' });
+  const gone: ProcRunner = async (_c, args) => args.includes('--resume')
+    ? { code: 1, stdout: '', stderr: 'No conversation found with session ID: old', durationMs: 1, timedOut: false }
+    : { code: 0, stdout: noId, stderr: '', durationMs: 1, timedOut: false };
+  let n = 0;
+  const g = await claudeCodeEngine({ run: gone, newSessionId: () => `fresh-${++n}` }).run({ role: 'r', prompt: 'p', cwd: '.', resumeSessionId: 'old' });
+  assert.equal(g.sessionPath, 'cold_fallback');
+  assert.equal(g.sessionId, 'fresh-1', 'the fallback carries its own new id, never the gone one');
+  // A spawn failure ran no process, so it records no session (cold:error_before_session).
+  const sp = await claudeCodeEngine({ run: stub('', { spawnError: 'ENOENT', code: 127 }), newSessionId: () => 'u' }).run({ role: 'r', prompt: 'p', cwd: '.' });
+  assert.equal(sp.sessionId, undefined);
+});
+
+test('resumeLabel and coldReason name why an implementer call was cold', async () => {
+  const { resumeLabel } = await import('../../src/engines/instrument.ts');
+  const { coldReason } = await import('../../src/graph/run.ts');
+  assert.equal(resumeLabel('resume_requested', 'resume'), 'resumed');
+  assert.equal(resumeLabel('resume_requested', 'cold_fallback'), 'cold:session_missing');
+  assert.equal(resumeLabel('cold:first_attempt', 'cold'), 'cold:first_attempt');
+  const s: any = { sessions: {}, outputs: {} };
+  assert.equal(coldReason(s, 'implement', 1), 'cold:first_attempt');
+  assert.equal(coldReason(s, 'implement', 2), 'cold:no_session_recorded');
+  s.outputs.implement = { outcome: 'error' };
+  assert.equal(coldReason(s, 'implement', 2), 'cold:error_before_session');
+  s.sessions.implement = 'x';
+  assert.equal(coldReason(s, 'implement', 2), 'resume_requested');
+});

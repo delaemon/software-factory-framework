@@ -206,6 +206,22 @@
         "test": "node --test factory/test/graph/run.test.ts factory/test/engines/engines.test.ts"
       },
       {
+        "name": "timeout-drops-session-id",
+        "claim": "a timed-out implementer attempt would lose its session id, so the retry starts cold and pays full price again",
+        "file": "factory/src/engines/claude-code.ts",
+        "find": "return { ok: false, text: '', model, sessionId, usage",
+        "replace": "return { ok: false, text: '', model, usage",
+        "test": "node --test factory/test/engines/engines.test.ts"
+      },
+      {
+        "name": "resume-attribute-dropped",
+        "claim": "implementer spans would stop saying why a retry was cold, so the analyst could not tell the causes apart",
+        "file": "factory/src/graph/run.ts",
+        "find": "...(role === 'implementer' ? { 'factory.resume': coldReason(s, nodeId, attempt) } : {})",
+        "replace": "...{}",
+        "test": "node --test factory/test/graph/run.test.ts"
+      },
+      {
         "name": "only-factory-queued-cleared",
         "claim": "a factory-priority label would stay on an issue whose PR is already open",
         "file": "factory/src/graph/actions.ts",
