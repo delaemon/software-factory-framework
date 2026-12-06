@@ -45,6 +45,11 @@ test('exhausted ask + human code fix => needed; docs-only or bot fix => nothing'
   assert.deepEqual(inferResolutions([dec({ choice: 'ask', reason: 'low_confidence' })], [], [fix()], NOW), []);
 });
 
+test('a repeated_rejection ask resolves like an exhausted one', () => {
+  const ask = dec({ choice: 'ask', reason: 'hard:repeated_rejection:reviewer' });
+  assert.equal(inferResolutions([ask], [], [fix()], NOW)[0].resolution.verdict, 'needed');
+});
+
 test('parseRevertedShas reads git log output', () => {
   const log = 'aaa\x002026-12-03T00:00:00Z\x00Revert "x"\n\nThis reverts commit 1234567890abcdef.\n\x1e\nbbb\x002026-12-01T00:00:00Z\x00plain\x1e';
   assert.deepEqual(parseRevertedShas(log), [{ reverted: '1234567890abcdef', sha: 'aaa', at: '2026-12-03T00:00:00Z' }]);

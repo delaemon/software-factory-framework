@@ -92,7 +92,7 @@ test('change flow on the fake engine: isolated worktree, commit on a branch, aut
   assert.match(r.stdout, /\[dry-run\] comment on/, 'posts the sff-verdict comment');
 });
 
-test('reviewer keeps requesting changes: three implement attempts, then the router asks', () => {
+test('reviewer keeps requesting the same changes: two implement attempts, then the router asks (repeated_rejection)', () => {
   const dir = repo(fixture({ json: { verdict: 'request_changes', risk: 'medium', findings: [{ severity: 'major', note: 'no test' }] } }));
   const r = cli(dir, ['--task', 'Add a note', '--allow-fake', '--dry-run']);
   assert.equal(r.status, 0, r.stderr);
@@ -101,9 +101,9 @@ test('reviewer keeps requesting changes: three implement attempts, then the rout
   const d = JSON.parse(readFileSync(join(dir, 'decisions', 'decisions.jsonl'), 'utf8').trim());
   assert.equal(d.choice, 'ask');
   assert.equal(d.features.hard, true);
-  assert.equal(d.features.reason_in, 'attempts_exhausted:implement');
+  assert.equal(d.features.reason_in, 'repeated_rejection:reviewer');
   const events = readFileSync(join(dir, '.factory', 'runs', `${out.run_id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.equal(events.filter((e) => e.type === 'node_start' && e.node === 'implement').length, 3);
+  assert.equal(events.filter((e) => e.type === 'node_start' && e.node === 'implement').length, 2);
 });
 
 test('failing gates are fed back and end in a hard ask, never an auto', () => {
