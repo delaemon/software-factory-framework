@@ -23,6 +23,14 @@
     "testReportsFailures": "^(?:# |ℹ )fail [1-9]",
     "mutants": [
       {
+        "name": "model-ignores-risk",
+        "claim": "a planner model chosen per triage risk would silently always use the default model",
+        "file": "factory/src/graph/models.ts",
+        "find": "return byRisk[role]?.[risk] ?? base;",
+        "replace": "return base;",
+        "test": "node --test factory/test/graph/models.test.ts"
+      },
+      {
         "name": "discount-whole-quantity-tiers",
         "claim": "every unit would get the best tier reached, so 50 units would cost less than 49 and no test would notice",
         "file": "apps/orders/packages/core/src/pricing.ts",
@@ -247,6 +255,9 @@
       "triage": "claude-haiku-5-5",
       "qa": "claude-sonnet-5-5",
       "router-explainer": "claude-haiku-5-5"
+    },
+    "modelsByRisk": {
+      "$comment": "Per-role, per-triage-risk model overrides, e.g. planner: {low: ..., medium: ...}. Add a smaller-model entry only after an eval run (npm run factory -- --flow eval --role planner --models ...) shows the same pass rate on low/medium tasks (issue-58)."
     },
     "budgetUsdPerRun": 5
   },

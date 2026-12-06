@@ -7,6 +7,16 @@ import { harness, gate, verdicts, task, nodesRun, loadRepoFlow } from './helpers
 
 const fx = (over: Record<string, unknown[]>) => ({ responses: { ...Object.fromEntries(Object.entries(verdicts).map(([k, v]) => [k, [v]])), ...over } as any });
 
+test('roles resolver gets the triage risk only once triage has run', async () => {
+  const h = harness();
+  const seen: Record<string, unknown> = {};
+  const orig = h.deps.roles;
+  h.deps.roles = (role, ctx) => { if (ctx) seen[role] = ctx.risk; return orig(role, ctx); };
+  await runFlow(h.deps, { runId: 'rr', task });
+  assert.equal(seen.triage, undefined);
+  assert.equal(seen.planner, 'low');
+});
+
 test('happy path runs every node in order and auto-routes', async () => {
   const h = harness();
   const s = await runFlow(h.deps, { runId: 'r1', task });

@@ -26,7 +26,7 @@ export interface RunDeps {
   flow: Flow;
   engine: Engine;
   engineName: string;
-  roles: (role: string) => { def: RoleDef; model?: string; hash: string };
+  roles: (role: string, ctx?: { risk?: Risk }) => { def: RoleDef; model?: string; hash: string };
   gates: (tier: Tier) => Promise<GateRun>;
   router: (features: RouteFeatures, ctx: { runId: string; taskId: string }) => Promise<RouteOutcome>;
   actions: Record<string, (ctx: ActionContext) => Promise<NodeResult>>;
@@ -159,7 +159,7 @@ async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: nu
   const node = deps.flow.nodes[nodeId];
   const role = node.role!;
   let r: ReturnType<RunDeps['roles']>;
-  try { r = deps.roles(role); } catch (e) { return { outcome: 'error', reason: `role_missing:${(e as Error).message}` }; }
+  try { r = deps.roles(role, { risk: verdictsByRole(deps.flow, s).triage?.risk }); } catch (e) { return { outcome: 'error', reason: `role_missing:${(e as Error).message}` }; }
   const inputs: Record<string, string> = {};
   for (const name of node.inputs ?? []) {
     const body = await deps.observe.input(name);
