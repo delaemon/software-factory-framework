@@ -19,6 +19,8 @@ import { dirname, join } from 'node:path';
 import { loadSettings, type Settings } from './config.ts';
 import { parseFlow } from './flow.ts';
 import { parseRole } from './roles.ts';
+import { selectModel } from './models.ts';
+import type { Risk } from '../router/route.ts';
 import { runFlow, type RunDeps } from './run.ts';
 import type { Task, RunEvent } from './types.ts';
 import { eventLog, isoNow, newDecisionId, newRunId } from './runtime.shell.ts';
@@ -157,11 +159,12 @@ const router = makeRouter({
 });
 
 // ---- roles ----
-const roles = (role: string) => {
+const roles = (role: string, ctx?: { risk?: Risk }) => {
   const file = join(s.agentsDir, `${role}.md`);
   const text = readFileSync(file, 'utf8');
   const def = parseRole(text, file);
-  return { def, model: s.models[def.model] ?? (def.model.startsWith('claude-') ? def.model : undefined),
+  const base = s.models[def.model] ?? (def.model.startsWith('claude-') ? def.model : undefined);
+  return { def, model: selectModel(def.model, base, s.modelsByRisk, ctx?.risk),
     hash: createHash('sha256').update(text).digest('hex').slice(0, 16) };
 };
 

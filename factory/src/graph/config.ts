@@ -3,6 +3,7 @@
 // need to locate is resolved here, relative to the repository root.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import type { ModelsByRisk } from './models.ts';
 
 export interface Settings {
   root: string;
@@ -18,7 +19,7 @@ export interface Settings {
   dataPaths: { telemetryFlatDir: string; flattenCommand: string };
   fakeFixtures: Record<string, string>;
   maxSteps: number; agentTimeoutMs: number;
-  engineDefault: string; models: Record<string, string>; budgetUsdPerRun: number;
+  engineDefault: string; models: Record<string, string>; modelsByRisk: ModelsByRisk; budgetUsdPerRun: number;
   otelEndpoint?: string;
   autoMerge: boolean; includeFactoryChanges: boolean; highRiskRequiresHuman: boolean;
   askBelowConfidence: number; maxAttempts: number;
@@ -71,6 +72,7 @@ export function loadSettings(start: string, configPath?: string): Settings {
     agentTimeoutMs: f.agentTimeoutMs ?? 30 * 60 * 1000,
     engineDefault: raw.engines?.default ?? 'claude-code',
     models: raw.engines?.models ?? {},
+    modelsByRisk: raw.engines?.modelsByRisk ?? {},
     budgetUsdPerRun: raw.engines?.budgetUsdPerRun ?? 5,
     otelEndpoint: raw.telemetry?.endpoint,
     autoMerge: raw.autonomy?.autoMerge ?? false,
