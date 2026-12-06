@@ -14,6 +14,7 @@ import { maxRisk } from '../router/route.ts';
 import { kindOf, pickNext, routeNodeOf } from './flow.ts';
 import { parseVerdict } from './verdict.ts';
 import { buildPrompt } from './prompt.ts';
+import { rejectionFingerprint, isRepeatedRejection } from './rejection.ts';
 
 export interface RouteOutcome { id: string; choice: 'auto' | 'ask'; confidence: number; reason: string }
 
@@ -64,6 +65,8 @@ export interface RunState {
   history: { node: string; outcome: Outcome }[];
   /** node id -> last engine session id, rebuilt from node_end events on replay. */
   sessions: Record<string, string>;
+  /** node id -> fingerprint of its last rejecting verdict; cleared when it stops failing. */
+  rejections: Record<string, string>;
   ended?: { outcome: Outcome; reason?: string };
 }
 
@@ -71,7 +74,7 @@ export interface RunSummary { runId: string; outcome: Outcome; reason?: string; 
 
 function fresh(runId: string, flow: Flow, task: Task, params: Record<string, string>): RunState {
   return { runId, flow: flow.name, task, params, visits: {}, outputs: {}, gates: {}, spend: 0, steps: 0,
-    current: flow.start, budgetHit: false, history: [], sessions: {} };
+    current: flow.start, budgetHit: false, history: [], sessions: {}, rejections: {} };
 }
 
 export function applyStart(s: RunState, e: Extract<RunEvent, { type: 'node_start' }>) {
@@ -87,6 +90,8 @@ export function applyEnd(s: RunState, flow: Flow, e: Extract<RunEvent, { type: '
   if (n && kindOf(n) === 'route' && e.output) s.decision = e.output as RouteOutcome;
   if (e.next_reason?.startsWith('budget_exhausted')) s.budgetHit = true;
   if (e.session_id) s.sessions[e.node] = e.session_id;
+  const fp = n?.role && e.outcome === 'fail' ? rejectionFingerprint(n.role, e.output) : null;
+  if (fp !== null) s.rejections[e.node] = fp; else delete s.rejections[e.node];
   s.history.push({ node: e.node, outcome: e.outcome });
   s.current = e.next;
   s.pendingReason = e.next_reason;
@@ -252,6 +257,12 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       const spendAfter = s.spend + cost;
       const visitsNow = { ...s.visits };
       let next = pickNext(flow, nodeId, res.outcome, visitsNow);
+      // The same rejection twice in a row: another implementer attempt would be spent on a known loop, so ask now.
+      if (res.outcome === 'fail' && node.role && next.to !== null && next.reason === undefined
+        && isRepeatedRejection(s.rejections[nodeId], rejectionFingerprint(node.role, res.output))) {
+        const reason = `repeated_rejection:${node.role}`;
+        next = routeNode && routeNode !== nodeId && !(visitsNow[routeNode] > 0) ? { to: routeNode, reason } : { to: null, reason };
+      }
       const pastRoute = !!routeNode && (s.visits[routeNode] ?? 0) > 0;
       // Rule 19: the global spend cap diverts to the router (which must ask).
       if (spendAfter >= deps.limits.budgetUsd && kindOf(node) === 'agent' && !pastRoute && next.to !== null) {

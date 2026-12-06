@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { parseDecisions } from './decide.ts';
 import { applyResolution } from './resolve.ts';
-import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix } from './outcomes.ts';
+import { inferResolutions, isGaveUpReason, parseRevertedShas, type FactoryMerge, type HumanFix } from './outcomes.ts';
 import { loadSettings } from '../graph/config.ts';
 
 const { values } = parseArgs({ options: { days: { type: 'string' }, decisions: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
@@ -40,7 +40,7 @@ try {
   const fixes: HumanFix[] = [];
   let text = readFileSync(s.decisionsFile, 'utf8');
   const decisions = parseDecisions(text);
-  const wanted = new Set(decisions.filter((d) => d.choice === 'ask' && d.resolution === null && d.reason.startsWith('hard:attempts_exhausted'))
+  const wanted = new Set(decisions.filter((d) => d.choice === 'ask' && d.resolution === null && isGaveUpReason(d.reason))
     .map((d) => Number(d.task_id.match(/^issue-(\d+)$/)?.[1])).filter(Boolean));
   for (const p of merged) {
     for (const issue of new Set(closes(p))) {

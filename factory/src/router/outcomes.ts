@@ -4,7 +4,7 @@
 //  1. auto decision, factory PR merged afterwards, then reverted or hot-fixed
 //     within the window            => wrong_auto
 //  2. auto merge that survives     => nothing (no "correct" verdict exists)
-//  3. ask on attempts_exhausted, later a merged non-bot PR closing the issue
+//  3. ask on attempts_exhausted or repeated_rejection, later a merged non-bot PR closing the issue
 //     that touches code (not *.md / docs/**) => needed
 // Already-resolved decisions are skipped, except auto -> wrong_auto (the same
 // transition applyResolution allows).
@@ -20,6 +20,9 @@ export interface FactoryMerge {
  * "not a bot" alone would count the factory's own next attempt as a human fix.
  */
 export interface HumanFix { issue: number; pr: number; mergedAt: string; authorIsBot: boolean; headRef?: string; paths: string[] }
+
+/** Asks where the factory gave up on an issue: out of attempts, or rejected twice for the same reason. */
+export const isGaveUpReason = (reason: string) => reason.startsWith('hard:attempts_exhausted') || reason.startsWith('hard:repeated_rejection');
 
 const DAY = 86_400_000;
 
@@ -65,7 +68,7 @@ export function inferResolutions(
     if (d.choice === 'auto') {
       const r = targets.get(d.id);
       if (r) out.push({ id: d.id, resolution: r });
-    } else if (d.choice === 'ask' && d.resolution === null && d.reason.startsWith('hard:attempts_exhausted')) {
+    } else if (d.choice === 'ask' && d.resolution === null && isGaveUpReason(d.reason)) {
       const fix = fixes.find((f) => f.issue === n && !f.authorIsBot && !(f.headRef ?? '').startsWith('factory/') && Date.parse(f.mergedAt) >= dts && f.paths.some(isCodePath));
       if (fix) out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'needed', note: `human fix PR #${fix.pr} touched code` } });
     }

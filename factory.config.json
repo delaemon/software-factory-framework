@@ -212,6 +212,14 @@
         "find": "for (const l of env.queueLabels ?? ['factory-queued'])",
         "replace": "for (const l of ['factory-queued'])",
         "test": "node --test factory/test/graph/actions.test.ts"
+      },
+      {
+        "name": "repeated-rejection-not-compared",
+        "claim": "a reviewer or QA rejecting with the same findings twice would still spend the last implementer attempt before asking",
+        "file": "factory/src/graph/rejection.ts",
+        "find": "return cur !== null && prev !== undefined && prev === cur;",
+        "replace": "return false;",
+        "test": "node --test factory/test/graph/rejection.test.ts"
       }
     ],
     "$mutants": "Verified by hand (workstream A): each applied alone, `npm test --workspace apps/orders` reported a failing test, reverted. Behaviour only: nothing here edits a constant the tests also read. Mutants with a `test` run that suite instead of app.test (factory code the app suite never runs); the go-* ones were each applied alone and killed by it."
