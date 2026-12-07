@@ -66,6 +66,20 @@ test('attempt cap: gates that never pass route with attempts_exhausted after 3 i
   assert.equal(s.outcome, 'ask');
 });
 
+test('qa blocked goes straight to route and asks, without re-running implement', async () => {
+  const h = harness({
+    fixture: fx({ qa: [{ json: { verified: false, blocked: true, blocked_reason: 'service unreachable', summary: 's', evidence: [] } }] }),
+    // Mirrors router/route.ts: qa_verified !== true is a hard ask.
+    route: (f) => ({ id: 'dq', choice: f.qa_verified === true ? 'auto' : 'ask', confidence: 0, reason: 'hard:qa:not_verified' }),
+  });
+  const s = await runFlow(h.deps, { runId: 'rqb', task });
+  const nodes = nodesRun(h.events);
+  assert.equal(nodes.filter((n) => n === 'implement').length, 1);
+  assert.ok(!nodes.includes('review'));
+  assert.ok(nodes.includes('route'));
+  assert.equal(s.outcome, 'ask');
+});
+
 test('global spend cap diverts to route and the run outcome is budget', async () => {
   const h = harness({ budgetUsd: 5, fixture: fx({ planner: [{ ...verdicts.planner, costUsd: 3 }], implementer: [{ ...verdicts.implementer, costUsd: 3 }] }) });
   const s = await runFlow(h.deps, { runId: 'r4', task });

@@ -73,9 +73,19 @@ export const SCHEMAS: Record<string, RoleSchema> = {
   },
   qa: {
     check: all(need('verified', (x) => typeof x === 'boolean', 'a boolean'), need('summary', isStr, 'a string'),
-      need('evidence', (x) => Array.isArray(x) && x.every((e) => e && isStr(e.command) && typeof e.result === 'string'), 'an array of {command, result}')),
+      need('evidence', (x) => Array.isArray(x) && x.every((e) => e && isStr(e.command) && typeof e.result === 'string'), 'an array of {command, result}'),
+      // Optional `blocked`: "could not exercise" (not "behaviour wrong"). Absent = behaviour failure.
+      (v) => {
+        if (v.blocked === undefined) return null;
+        if (typeof v.blocked !== 'boolean') return 'blocked must be a boolean';
+        if (v.blocked && v.verified) return 'blocked cannot be true when verified is true';
+        if (v.blocked && !isStr(v.blocked_reason)) return 'blocked_reason must be a non-empty string when blocked is true';
+        return null;
+      }),
     // Rule 5: verification without evidence, or "could not verify", is not green.
+    // A blocked QA goes to the router (ask), not back to the implementer.
     outcome: (v) => (v.verified === true && v.evidence.length > 0 ? { outcome: 'pass' }
+      : v.verified === false && v.blocked === true ? { outcome: 'ask', reason: 'qa_blocked' }
       : { outcome: 'fail', reason: v.verified ? 'qa_no_evidence' : 'qa_not_verified' }),
   },
   reviewer: {
