@@ -48,6 +48,20 @@ test('qa: "could not verify" and verified-without-evidence are both not green (r
   assert.ok(yes.ok && yes.outcome === 'pass');
 });
 
+test('qa: blocked routes to ask, a missing blocked field is a behaviour failure, and malformed blocked is an error', () => {
+  const blocked = parseVerdict('qa', JSON.stringify({ verified: false, blocked: true, blocked_reason: 'no db', summary: 's', evidence: [] }));
+  assert.ok(blocked.ok && blocked.outcome === 'ask' && blocked.reason === 'qa_blocked');
+  const plain = parseVerdict('qa', JSON.stringify({ verified: false, summary: 's', evidence: [] }));
+  assert.ok(plain.ok && plain.outcome === 'fail' && plain.reason === 'qa_not_verified');
+  const ev = [{ command: 'c', result: 'r' }];
+  for (const bad of [
+    { verified: false, blocked: 'yes', blocked_reason: 'x', summary: 's', evidence: [] },
+    { verified: false, blocked: true, summary: 's', evidence: [] },
+    { verified: false, blocked: true, blocked_reason: '  ', summary: 's', evidence: [] },
+    { verified: true, blocked: true, blocked_reason: 'x', summary: 's', evidence: ev },
+  ]) assert.equal(parseVerdict('qa', JSON.stringify(bad)).ok, false, JSON.stringify(bad));
+});
+
 test('implementer blocked and triage not actionable fail; unknown roles need {status}', () => {
   const b = parseVerdict('implementer', JSON.stringify({ status: 'blocked', summary: 's', files_changed: [] }));
   assert.ok(b.ok && b.outcome === 'fail');
