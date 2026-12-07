@@ -49,12 +49,28 @@ test('implement retries resume the previous attempt session; first attempt and o
   assert.equal(impl[0].resumeSessionId, undefined);
   assert.equal(impl[1].resumeSessionId, 'fake-implementer-' + (h.engine.calls.indexOf(impl[0]) + 1));
   assert.equal(impl[2].resumeSessionId, 'fake-implementer-' + (h.engine.calls.indexOf(impl[1]) + 1));
-  assert.ok(h.engine.calls.filter((c) => c.role !== 'implementer').every((c) => c.resumeSessionId === undefined));
+  const seen = new Set<string>();
+  for (const c of h.engine.calls) { if (!seen.has(c.role)) { assert.equal(c.resumeSessionId, undefined, `${c.role} first call is cold`); seen.add(c.role); } }
   // The session id lives on the event log, so a replayed run resumes the same session.
   const ends = h.events.filter((e) => e.type === 'node_end' && e.node === 'implement') as any[];
   assert.ok(ends.every((e) => typeof e.session_id === 'string'));
   const flow = loadRepoFlow('change');
   assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), flow).sessions['implement'], ends.at(-1).session_id);
+});
+
+test('qa and reviewer retries resume the previous session of that node', async () => {
+  const h = harness({ fixture: fx({
+    qa: [{ json: { verified: false, summary: 'no', evidence: [] } }, verdicts.qa],
+    reviewer: [{ json: { verdict: 'request_changes', risk: 'low', findings: [] } }, verdicts.reviewer],
+  }) });
+  const s = await runFlow(h.deps, { runId: 'r2q', task });
+  assert.equal(s.outcome, 'pass');
+  for (const role of ['qa', 'reviewer']) {
+    const calls = h.engine.calls.filter((c) => c.role === role);
+    assert.equal(calls.length, role === 'qa' ? 3 : 2, role); // a reviewer rejection re-runs qa after the implement retry
+    assert.equal(calls[0].resumeSessionId, undefined, role);
+    for (let i = 1; i < calls.length; i++) assert.equal(calls[i].resumeSessionId, `fake-${role}-` + (h.engine.calls.indexOf(calls[i - 1]) + 1), role);
+  }
 });
 
 test('attempt cap: gates that never pass route with attempts_exhausted after 3 implements', async () => {
