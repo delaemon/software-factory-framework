@@ -181,6 +181,8 @@ async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: nu
     role, prompt, cwd: deps.cwd, model: r.model, maxTurns: r.def.maxTurns, budgetUsd: remaining,
     allowedTools: r.def.allowedTools, skill: node.skill, systemPrompt: r.def.body, timeoutMs: deps.limits.timeoutMs,
     resumeSessionId: role === 'implementer' && attempt > 1 ? s.sessions[nodeId] : undefined,
+    // Every other role (qa, reviewer) also resumes its own node's last session on a retry (issue-62).
+    ...(role !== 'implementer' && attempt > 1 ? { resumeSessionId: s.sessions[nodeId] } : {}),
     attributes: { 'factory.run_id': s.runId, 'factory.node': nodeId, 'factory.flow': deps.flow.name, 'factory.task_id': s.task.id, 'factory.attempt': String(attempt) },
   });
   if (!res.ok) return { outcome: res.error?.startsWith('budget_exceeded') ? 'budget' : 'error', reason: `engine:${res.error ?? 'failed'}`, costUsd: res.costUsd, sessionId: res.sessionId };
