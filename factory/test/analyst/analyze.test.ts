@@ -155,6 +155,28 @@ test("routes and decisions: choice distribution, ask precision, auto-error rate"
   assert.equal(report.headline.auto_error_rate, 0.5);
 });
 
+test("asks by rule: hard vs soft, numeric suffix stripped, precision per rule with n", async () => {
+  const { report } = await fixtureReport();
+  const r = rows(report, "route_asks_by_rule");
+  const wg = find(r, { kind: "hard", rule: "weakens_guard" });
+  assert.equal(wg.asks, 2);
+  assert.equal(wg.resolved, 2);
+  assert.equal(wg.needed, 1);
+  assert.equal(wg.unneeded, 1);
+  assert.equal(wg.ask_precision, 0.5);
+  assert.equal(wg.ask_share, 0.285714);
+  const gf = find(r, { kind: "hard", rule: "gates_failed" });
+  assert.equal(gf.asks, 1);
+  assert.equal(gf.ask_precision, 1);
+  const un = find(r, { kind: "soft", rule: "uncertain" });
+  assert.equal(un.asks, 1);
+  assert.equal(un.resolved, 0);
+  assert.equal(un.ask_precision, null);
+  assert.equal(find(r, { kind: "soft", rule: "confident" }).asks, 0);
+  const total = r.reduce((n, x) => n + Number(x.asks), 0);
+  assert.equal(total, find(rows(report, "route_decisions"), { choice: "ask" }).decisions);
+});
+
 test("reports: markdown and JSON written; null renders n/a, never 0", async () => {
   const { ws, report } = await fixtureReport();
   const md = readFileSync(join(ws.cfg.reportsDir, "analysis-2026-11-30.md"), "utf8");
