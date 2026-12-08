@@ -294,3 +294,16 @@ test("claude_code_usage carries session_path and attempt columns", async () => {
   const cc = rows(report, "claude_code_usage");
   assert.ok("session_path" in cc[0] && "attempt" in cc[0]);
 });
+
+test("resume_share leaves untagged '(none)' retries out and reports them as session_path_missing", async () => {
+  const ws = workspace();
+  writeDataset(ws.cfg.rawDir, ws.cfg.decisionsFile, [
+    { trace: "A", id: "A-imp3", parent: "A-run", name: "factory.node", startMs: 900, durMs: 10,
+      attrs: { "factory.node": "implement", "factory.role": "implementer", "factory.attempt": 3, "factory.outcome": "pass" } },
+    { trace: "A", id: "A-imp3-ai", parent: "A-imp3", name: "gen_ai.invoke_agent", startMs: 1, durMs: 1,
+      attrs: { "gen_ai.request.model": "claude-sonnet-5-5", "factory.role": "implementer", "factory.engine": "claude-code" } },
+  ]);
+  const out = await analyze({ cfg: ws.cfg, clock: DAY1, out: quiet });
+  assert.equal(out.report!.headline["implementer.resume_share"], 1, "(none) is not a cold start");
+  assert.equal(out.report!.headline["implementer.session_path_missing"], 1);
+});
