@@ -57,6 +57,39 @@ test('implement retries resume the previous attempt session; first attempt and o
   assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), flow).sessions['implement'], ends.at(-1).session_id);
 });
 
+test('an implement retry after an attempt with no session id resumes the last known session, on replay too', async () => {
+  const gates = (tier: any, n: number) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []);
+  const h = harness({ gates });
+  await runFlow(h.deps, { runId: 'rs', task });
+  const ends = h.events.filter((e) => e.type === 'node_end' && e.node === 'implement') as any[];
+  const first = ends[0].session_id as string;
+  assert.ok(first);
+  // A crash log in which attempt 2 ended without a session id (timeout, id not parsed).
+  const cut = h.events.slice(0, h.events.indexOf(ends[1]) + 1).filter((e) => e.type !== 'run_end')
+    .map((e) => (e === ends[1] ? { ...e, outcome: 'error', session_id: undefined } : e));
+  assert.equal(replay(cut as any, loadRepoFlow('change')).sessions['implement'], first, 'replay keeps the last known session');
+  const h2 = harness({ gates });
+  await runFlow(h2.deps, { runId: 'rs2', task, resume: cut as any });
+  const impl = h2.engine.calls.filter((c) => c.role === 'implementer');
+  assert.equal(impl.length, 1, 'exactly the third implement attempt runs');
+  assert.match(impl[0].prompt, /typecheck broke/, 'it is a gate-failure retry');
+  assert.equal(impl[0].resumeSessionId, first, 'the resumed run retries into the last known session, not cold');
+  assert.equal(h2.events.filter((e) => e.type === 'node_start' && (e as any).node === 'implement').pop()?.['attempt' as never], 3);
+});
+
+test('an implement attempt that hits the budget still records its session id on the event log', async () => {
+  const h = harness({ budgetUsd: 5, fixture: fx({ implementer: [{ ...verdicts.implementer, costUsd: 6 }] }) });
+  h.deps.engine = { ...h.deps.engine, name: h.deps.engine.name, run: async (req) => {
+    const r = await (harness({ fixture: fx({}) }).engine).run(req);
+    return req.role === 'implementer' ? { ...r, ok: false, error: 'budget_exceeded: cap', sessionId: 'sid-b', costUsd: 6 } : r;
+  } };
+  await runFlow(h.deps, { runId: 'rb', task });
+  const end = h.events.find((e) => e.type === 'node_end' && e.node === 'implement') as any;
+  assert.equal(end.outcome, 'budget');
+  assert.equal(end.session_id, 'sid-b');
+  assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), loadRepoFlow('change')).sessions['implement'], 'sid-b');
+});
+
 test('attempt cap: gates that never pass route with attempts_exhausted after 3 implements', async () => {
   const h = harness({ gates: (tier) => gate(tier, ['tests']) });
   const s = await runFlow(h.deps, { runId: 'r3', task });

@@ -15,7 +15,10 @@ UNION ALL SELECT 'unpriced_calls.real',
 UNION ALL SELECT 'work_tokens.real',
        (SELECT sum(input + output + cache_write) FROM agent_calls WHERE coalesce(engine, '') <> 'fake')
 UNION ALL SELECT 'implementer.resume_share',
-       (SELECT count(*) FILTER (WHERE session_path = 'resume') / nullif(count(*), 0)
+       (SELECT count(*) FILTER (WHERE session_path = 'resume') / nullif(count(*) FILTER (WHERE session_path <> '(none)'), 0)
+          FROM agent_calls WHERE role = 'implementer' AND attempt > 1 AND coalesce(engine, '') <> 'fake')
+UNION ALL SELECT 'implementer.session_path_missing',
+       (SELECT nullif(count(*) FILTER (WHERE session_path = '(none)'), 0)::DOUBLE
           FROM agent_calls WHERE role = 'implementer' AND attempt > 1 AND coalesce(engine, '') <> 'fake')
 UNION ALL SELECT 'success_rate.overall',
        (SELECT count(*) FILTER (WHERE outcome = 'pass') / nullif(count(*), 0)

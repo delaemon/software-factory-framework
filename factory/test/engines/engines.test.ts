@@ -184,3 +184,14 @@ test('claude engine: a resumed run that failed for any other reason is not re-ru
   assert.equal(calls.length, 1, 'no second, cold call');
   assert.equal(r.ok, false); assert.equal(r.sessionPath, 'resume');
 });
+
+test('instrument tags factory.session_path on the span even when the engine call throws', async () => {
+  const { instrument } = await import('../../src/engines/instrument.ts');
+  const { recordingSpans } = await import('../../src/graph/tracing.ts');
+  const spans = recordingSpans();
+  const eng = instrument({ name: 'claude-code', run: async () => { throw new Error('boom'); } } as any, spans);
+  await assert.rejects(eng.run({ role: 'implementer', prompt: 'p', cwd: '.', resumeSessionId: 's1' }));
+  await assert.rejects(eng.run({ role: 'implementer', prompt: 'p', cwd: '.' }));
+  const paths = spans.spans.filter((s) => s.name === 'gen_ai.invoke_agent').map((s) => s.attrs['factory.session_path']);
+  assert.deepEqual(paths, ['resume', 'cold']);
+});
