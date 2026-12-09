@@ -39,6 +39,31 @@ test('shell: stubbed gh/git => reverted auto merge and code-fixed exhausted ask 
   assert.deepEqual(out.map((d) => [d.resolution?.by, d.resolution?.verdict]), [['outcome', 'wrong_auto'], ['outcome', 'needed']]);
 });
 
+test('shell: stale hard ask is resolved from PR comments/commits; app comments and open retries are respected', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'outcomes-'));
+  const now = Date.now(), day = 864e5, iso = (ms: number) => new Date(now + ms).toISOString();
+  const dec = (id: string, task: string) =>
+    JSON.stringify({ id, ts: iso(-4 * day), run_id: 'r', task_id: task, choice: 'ask', reason: 'hard:high_risk', confidence: 0.5, features: {}, resolution: null });
+  const log = join(dir, 'decisions.jsonl');
+  writeFileSync(log, [dec('a', 'issue-5'), dec('b', 'issue-6')].join('\n') + '\n');
+  const pr = (number: number, ref: string, merged: boolean) => ({ number, merged_at: merged ? iso(-day) : null, closed_at: iso(-day), merge_commit_sha: 'x' + number,
+    head: { ref }, user: { type: 'User' }, body: '', title: 't' });
+  writeFileSync(join(dir, 'prs.json'), JSON.stringify([[pr(7, 'factory/5-x', true), pr(8, 'factory/6-y', true)]]));
+  const factoryCommit = { commit: { author: { email: 'factory@users.noreply.github.com', date: iso(-3 * day) }, committer: { date: iso(-3 * day) } }, parents: [{}] };
+  writeFileSync(join(dir, 'commits.json'), JSON.stringify([[factoryCommit]]));
+  const goBy = (viaApp: unknown, type: string) => ({ body: '/factory go', author_association: 'OWNER', created_at: iso(-2 * day), performed_via_github_app: viaApp, user: { type } });
+  writeFileSync(join(dir, 'c7.json'), JSON.stringify([[goBy(null, 'User')]]));
+  writeFileSync(join(dir, 'c8.json'), JSON.stringify([[goBy({ slug: 'factory' }, 'User')]]));
+  writeFileSync(join(dir, 'open.json'), '[[]]');
+  stub(dir, 'gh', `case "$*" in *pulls/*/commits*) cat ${dir}/commits.json;; *issues/7/comments*) cat ${dir}/c7.json;; *issues/8/comments*) cat ${dir}/c8.json;; *state=open*) cat ${dir}/open.json;; *) cat ${dir}/prs.json;; esac`);
+  stub(dir, 'git', 'true');
+  const env = { ...process.env, PATH: dir + ':' + process.env.PATH };
+  const run = spawnSync('node', [SHELL, '--decisions', log], { env, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const out = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(out.map((d) => [d.resolution?.by, d.resolution?.verdict]), [['outcome', 'unneeded'], [undefined, undefined]]);
+});
+
 test('shell: gh failing exits 2, never a quiet pass', () => {
   const dir = mkdtempSync(join(tmpdir(), 'outcomes-'));
   const log = join(dir, 'd.jsonl'); writeFileSync(log, '');

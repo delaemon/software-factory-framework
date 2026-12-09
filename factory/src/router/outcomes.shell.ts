@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { parseDecisions } from './decide.ts';
 import { applyResolution } from './resolve.ts';
-import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix } from './outcomes.ts';
+import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix, type AskOutcome } from './outcomes.ts';
 import { loadSettings } from '../graph/config.ts';
 
 const { values } = parseArgs({ options: { days: { type: 'string' }, decisions: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
@@ -49,7 +49,33 @@ try {
       fixes.push({ issue, pr: p.number, mergedAt: p.merged_at, authorIsBot: p.user?.type === 'Bot', headRef: p.head?.ref, paths: files.map((f) => f.filename) });
     }
   }
-  const found = inferResolutions(decisions, merges, fixes, Date.now(), Number(values.days ?? 7));
+  // Outcomes for PRs that stale asks point at (pr-N directly, issue-N via its factory/N-* or closing PR).
+  const askPrs = new Set<number>(), askIssues = new Set<number>();
+  for (const d of decisions) {
+    if (d.choice !== 'ask' || d.resolution !== null) continue;
+    const m = d.task_id.match(/^(issue|pr)-(\d+)$/);
+    if (m) (m[1] === 'pr' ? askPrs : askIssues).add(Number(m[2]));
+  }
+  const asks: AskOutcome[] = [];
+  for (const p of prs) {
+    const head = String(p.head?.ref ?? ''), hm = head.match(/^factory\/(\d+)-/);
+    const issues = [...new Set([...closes(p), ...(hm ? [Number(hm[1])] : [])])];
+    if (!askPrs.has(p.number) && !issues.some((n) => askIssues.has(n))) continue;
+    const commits: any[] = JSON.parse(sh('gh', ['api', '--paginate', '--slurp', `repos/{owner}/{repo}/pulls/${p.number}/commits?per_page=100`])).flat();
+    const comments: any[] = JSON.parse(sh('gh', ['api', '--paginate', '--slurp', `repos/{owner}/{repo}/issues/${p.number}/comments?per_page=100`])).flat();
+    asks.push({ pr: p.number, issues, headRef: head, state: p.merged_at ? 'merged' : 'closed', at: p.merged_at ?? p.closed_at,
+      comments: comments.map((c) => ({ body: String(c.body ?? ''), association: String(c.author_association ?? ''), at: c.created_at,
+        viaApp: c.performed_via_github_app ? String(c.performed_via_github_app.slug ?? 'app') : null, bot: c.user?.type !== 'User' })),
+      commits: commits.map((c) => ({ authorEmail: String(c.commit?.author?.email ?? ''), at: c.commit?.committer?.date ?? c.commit?.author?.date ?? '',
+        merge: (c.parents?.length ?? 0) > 1 })) });
+  }
+  // Open factory PRs: a retry still in flight means a closed one is not abandoned.
+  const open: any[] = JSON.parse(sh('gh', ['api', '--paginate', '--slurp', 'repos/{owner}/{repo}/pulls?state=open&base=main&per_page=100'])).flat();
+  for (const p of open) {
+    const head = String(p.head?.ref ?? ''), hm = head.match(/^factory\/(\d+)-/); if (!hm) continue;
+    asks.push({ pr: p.number, issues: [Number(hm[1])], headRef: head, state: 'open', at: p.created_at, comments: [], commits: [] });
+  }
+  const found = inferResolutions(decisions, merges, fixes, Date.now(), Number(values.days ?? 7), asks);
   let applied = 0;
   for (const { id, resolution } of found) {
     const r = applyResolution(text, id, resolution);

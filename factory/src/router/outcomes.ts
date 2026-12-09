@@ -8,7 +8,22 @@
 //     that touches code (not *.md / docs/**) => needed
 // Already-resolved decisions are skipped, except auto -> wrong_auto (the same
 // transition applyResolution allows).
+//  4. ask whose PR was then merged after a human /factory go with no human
+//     commits => unneeded; human commit or closed unmerged => needed
+//     (inferAskResolutions; the attempts_exhausted rule above wins if both apply)
 import type { DecisionRecord, Resolution } from './decide.ts';
+import { parseCommand, isPersonAnswer } from './command.ts';
+
+/** What happened to a PR (or the issue it closes) after the factory asked about it. */
+export interface AskOutcome {
+  pr: number; issues: number[]; headRef: string; state: 'merged' | 'closed' | 'open'; at: string;
+  /** viaApp/bot let the core tell a person from the factory, which posts as the owner's account. */
+  comments: { body: string; association: string; at: string; viaApp?: string | null; bot?: boolean }[];
+  /** merge = more than one parent (e.g. "Update branch"); not a human edit. */
+  commits: { authorEmail: string; at: string; merge?: boolean }[];
+}
+/** The factory's own git identities; a commit by anyone else is a human's. */
+export const FACTORY_EMAILS = ['factory@users.noreply.github.com', 'factory-bot@users.noreply.github.com'];
 
 export interface FactoryMerge {
   issue: number; pr: number; mergeSha: string; mergedAt: string;
@@ -41,8 +56,52 @@ const within = (event: string, from: number, now: number, windowMs: number) => {
   return Number.isFinite(t) && t >= from && t <= from + windowMs && t <= now;
 };
 
+/**
+ * Resolve stale asks from what happened to their PR. Per non-open PR, only the
+ * latest unresolved ask before the outcome becomes a sample:
+ *  - a human-authored commit after the ask                      => needed
+ *  - closed unmerged, no later factory PR for the issue merged  => needed
+ *  - merged after a trusted `/factory go` after the ask, no human commits => unneeded
+ * Anything else stays unresolved. `skip` = decision ids already resolved by an earlier rule.
+ */
+export function inferAskResolutions(
+  decisions: DecisionRecord[], asks: AskOutcome[], skip: Set<string> = new Set(), factoryEmails: string[] = FACTORY_EMAILS,
+): { id: string; resolution: Resolution }[] {
+  const out: { id: string; resolution: Resolution }[] = [];
+  const taken = new Set(skip);
+  for (const o of asks) {
+    if (o.state === 'open') continue;
+    const end = Date.parse(o.at); if (!Number.isFinite(end)) continue;
+    const issueNums = new Set(o.issues);
+    const fm = o.headRef.match(/^factory\/(\d+)-/); if (fm) issueNums.add(Number(fm[1]));
+    const cand = decisions.filter((d) => {
+      if (d.choice !== 'ask' || d.resolution !== null || taken.has(d.id)) return false;
+      const m = d.task_id.match(/^(issue|pr)-(\d+)$/); if (!m) return false;
+      const n = Number(m[2]);
+      const ts = Date.parse(d.ts);
+      return (m[1] === 'pr' ? n === o.pr : issueNums.has(n)) && Number.isFinite(ts) && ts <= end;
+    }).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts))[0];
+    if (!cand) continue;
+    const ts = Date.parse(cand.ts);
+    const human = o.commits.find((c) => Date.parse(c.at) >= ts && !c.merge && !factoryEmails.includes(c.authorEmail.toLowerCase()));
+    let r: Resolution | null = null;
+    if (human) r = { by: 'outcome', verdict: 'needed', note: `human commit on PR #${o.pr} after the ask (${human.authorEmail})` };
+    else if (o.state === 'closed') {
+      const retried = asks.some((q) => q !== o && (q.state === 'open' || (q.state === 'merged' && Date.parse(q.at) > end))
+        && [...issueNums].some((n) => q.issues.includes(n) || q.headRef.startsWith(`factory/${n}-`)));
+      if (!retried) r = { by: 'outcome', verdict: 'needed', note: `PR #${o.pr} closed unmerged` };
+    } else {
+      const go = o.comments.find((c) => parseCommand(c.body) === 'unneeded' && isPersonAnswer(c) && Date.parse(c.at) >= ts);
+      if (go) r = { by: 'outcome', verdict: 'unneeded', note: `PR #${o.pr} merged after /factory go, no human commits` };
+    }
+    if (r) { out.push({ id: cand.id, resolution: r }); taken.add(cand.id); }
+  }
+  return out;
+}
+
 export function inferResolutions(
   decisions: DecisionRecord[], merges: FactoryMerge[], fixes: HumanFix[], nowMs: number, windowDays = 7,
+  asks: AskOutcome[] = [],
 ): { id: string; resolution: Resolution }[] {
   const windowMs = windowDays * DAY;
   const out: { id: string; resolution: Resolution }[] = [];
@@ -70,5 +129,6 @@ export function inferResolutions(
       if (fix) out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'needed', note: `human fix PR #${fix.pr} touched code` } });
     }
   }
+  out.push(...inferAskResolutions(decisions, asks, new Set(out.map((r) => r.id))));
   return out;
 }

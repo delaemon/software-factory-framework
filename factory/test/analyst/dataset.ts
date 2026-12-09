@@ -92,6 +92,7 @@ export function r2(): SpanSpec[] {
   return [
     run("B", "r2", "ask"),
     node("B", "B-imp1", "implement", "implementer", 1, "pass", 0, 300),
+    node("B", "B-route-node", "route", null, 1, "ask", 480, 5),
     agent("B", "B-imp1-ai", "B-imp1", "claude-mystery-9", "tdd", "claude-code", null, "implementer"),
     node("B", "B-gat1", "gates", null, 1, "fail", 400, 50),
     gate("B", "B-g1-tc", "B-gat1", "typecheck", 1, 405),

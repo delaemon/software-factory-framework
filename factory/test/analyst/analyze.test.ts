@@ -93,6 +93,8 @@ test("attempts to green", async () => {
   assert.ok(!a.some((r) => r.node === "implement" && r.fake === false && r.attempts_to_green === "never"));
   assert.equal(find(a, { node: "gates", attempts_to_green: "2" }).runs, 1);
   assert.equal(find(a, { node: "gates", attempts_to_green: "never" }).runs, 1);
+  assert.equal(find(a, { node: "route", attempts_to_green: "pending", fake: false }).runs, 1, "an open ask is pending");
+  assert.ok(!a.some((r) => r.node === "route" && r.attempts_to_green === "never"), "an open ask is not a route failure");
   assert.equal(report.headline["attempts_to_green.mean"], 1.5);
 });
 
