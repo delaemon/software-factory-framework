@@ -1,11 +1,11 @@
 {
   "schema": "sff.analysis/1",
-  "date": "2026-12-03",
-  "generated_at_ms": 1796274540712,
+  "date": "2026-12-09",
+  "generated_at_ms": 1796842857521,
   "inputs": {
-    "spans": 109203,
+    "spans": 134685,
     "events": 0,
-    "decisions": 24,
+    "decisions": 38,
     "flat_dir": "/home/runner/work/software-factory-framework/software-factory-framework/telemetry/flat",
     "decisions_file": "/home/runner/work/software-factory-framework/software-factory-framework/decisions/decisions.jsonl"
   },
@@ -20,13 +20,96 @@
     "implementer.resume_share": null,
     "success_rate.overall": null,
     "attempts_to_green.mean": null,
-    "gate_fail_rate.overall": 0.002778,
+    "gate_fail_rate.overall": 0.00225,
     "route.ask_share": null,
     "ask_precision": 0.333333,
     "auto_error_rate": null
   },
-  "baseline": null,
-  "deltas": {},
+  "baseline": {
+    "date": "2026-12-03",
+    "headline": {
+      "runs.real": 0,
+      "runs.fake": 0,
+      "cost_usd.real": null,
+      "cost_usd.claude_code_events": null,
+      "unpriced_calls.real": 0,
+      "work_tokens.real": null,
+      "implementer.resume_share": null,
+      "success_rate.overall": null,
+      "attempts_to_green.mean": null,
+      "gate_fail_rate.overall": 0.002778,
+      "route.ask_share": null,
+      "ask_precision": 0.333333,
+      "auto_error_rate": null
+    }
+  },
+  "deltas": {
+    "ask_precision": {
+      "previous": 0.333333,
+      "current": 0.333333,
+      "delta": 0
+    },
+    "attempts_to_green.mean": {
+      "previous": null,
+      "current": null,
+      "delta": null
+    },
+    "auto_error_rate": {
+      "previous": null,
+      "current": null,
+      "delta": null
+    },
+    "cost_usd.claude_code_events": {
+      "previous": null,
+      "current": null,
+      "delta": null
+    },
+    "cost_usd.real": {
+      "previous": null,
+      "current": null,
+      "delta": null
+    },
+    "gate_fail_rate.overall": {
+      "previous": 0.002778,
+      "current": 0.00225,
+      "delta": -0.000528
+    },
+    "implementer.resume_share": {
+      "previous": null,
+      "current": null,
+      "delta": null
+    },
+    "route.ask_share": {
+      "previous": null,
+      "current": null,
+      "delta": null
+    },
+    "runs.fake": {
+      "previous": 0,
+      "current": 0,
+      "delta": 0
+    },
+    "runs.real": {
+      "previous": 0,
+      "current": 0,
+      "delta": 0
+    },
+    "success_rate.overall": {
+      "previous": null,
+      "current": null,
+      "delta": null
+    },
+    "unpriced_calls.real": {
+      "previous": 0,
+      "current": 0,
+      "delta": 0
+    },
+    "work_tokens.real": {
+      "previous": null,
+      "current": null,
+      "delta": null
+    }
+  },
   "queries": {
     "attempts_to_green": {
       "name": "attempts_to_green",
@@ -59,23 +142,23 @@
         {
           "gate": "app-e2e",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 1,
           "did_not_run": 0,
-          "fail_rate": 0.016667
+          "fail_rate": 0.013514
         },
         {
           "gate": "typecheck",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 1,
           "did_not_run": 0,
-          "fail_rate": 0.016667
+          "fail_rate": 0.013514
         },
         {
           "gate": "app-contract",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -83,7 +166,7 @@
         {
           "gate": "app-load",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -91,7 +174,7 @@
         {
           "gate": "app-test",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -99,7 +182,7 @@
         {
           "gate": "app-typecheck",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -107,7 +190,7 @@
         {
           "gate": "boundary",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -115,7 +198,7 @@
         {
           "gate": "ci-parity",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -123,7 +206,7 @@
         {
           "gate": "factory-tests",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -131,7 +214,7 @@
         {
           "gate": "guard-weakening",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -139,7 +222,7 @@
         {
           "gate": "mutation",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -147,7 +230,15 @@
         {
           "gate": "secrets",
           "tier": "full",
-          "runs": 60,
+          "runs": 74,
+          "failed": 0,
+          "did_not_run": 0,
+          "fail_rate": 0
+        },
+        {
+          "gate": "test-detects-change",
+          "tier": "full",
+          "runs": 1,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -216,7 +307,7 @@
         },
         {
           "metric": "gate_fail_rate.overall",
-          "value": 0.002778
+          "value": 0.00225
         },
         {
           "metric": "route.ask_share",
@@ -240,6 +331,94 @@
       ],
       "rows": []
     },
+    "route_asks_by_rule": {
+      "name": "route_asks_by_rule",
+      "title": "Router asks and ask precision by rule (hard vs soft), with n",
+      "notes": [
+        "ask_share = asks for this rule / all decisions; ask_precision = needed / resolved asks for this rule (n = resolved); null when nothing is resolved.",
+        "Hard-rule rows are not a threshold signal: learn.ts ignores them, so over-asking there is fixed by changing the rule or the upstream role, not thresholds.",
+        "Small n means low confidence."
+      ],
+      "rows": [
+        {
+          "kind": "hard",
+          "rule": "high_risk_requires_human",
+          "decisions": 11,
+          "asks": 11,
+          "ask_share": 0.289474,
+          "resolved": 2,
+          "needed": 0,
+          "unneeded": 2,
+          "ask_precision": 0
+        },
+        {
+          "kind": "hard",
+          "rule": "attempts_exhausted:implement",
+          "decisions": 9,
+          "asks": 9,
+          "ask_share": 0.236842,
+          "resolved": 1,
+          "needed": 1,
+          "unneeded": 0,
+          "ask_precision": 1
+        },
+        {
+          "kind": "hard",
+          "rule": "weakens_guard",
+          "decisions": 8,
+          "asks": 8,
+          "ask_share": 0.210526,
+          "resolved": 2,
+          "needed": 1,
+          "unneeded": 1,
+          "ask_precision": 0.5
+        },
+        {
+          "kind": "hard",
+          "rule": "reviewer:request_changes",
+          "decisions": 3,
+          "asks": 3,
+          "ask_share": 0.078947,
+          "resolved": 0,
+          "needed": 0,
+          "unneeded": 0,
+          "ask_precision": null
+        },
+        {
+          "kind": "hard",
+          "rule": "qa:not_verified",
+          "decisions": 2,
+          "asks": 2,
+          "ask_share": 0.052632,
+          "resolved": 1,
+          "needed": 0,
+          "unneeded": 1,
+          "ask_precision": 0
+        },
+        {
+          "kind": "hard",
+          "rule": "unhandled_outcome:review:error",
+          "decisions": 1,
+          "asks": 1,
+          "ask_share": 0.026316,
+          "resolved": 0,
+          "needed": 0,
+          "unneeded": 0,
+          "ask_precision": null
+        },
+        {
+          "kind": "soft",
+          "rule": "confident",
+          "decisions": 4,
+          "asks": 0,
+          "ask_share": 0,
+          "resolved": 0,
+          "needed": 0,
+          "unneeded": 0,
+          "ask_precision": null
+        }
+      ]
+    },
     "route_choice": {
       "name": "route_choice",
       "title": "Route choice distribution (factory.route spans)",
@@ -256,7 +435,7 @@
       "rows": [
         {
           "choice": "ask",
-          "decisions": 22,
+          "decisions": 34,
           "resolved": 6,
           "needed": 2,
           "unneeded": 4,
@@ -267,7 +446,7 @@
         },
         {
           "choice": "auto",
-          "decisions": 2,
+          "decisions": 4,
           "resolved": 0,
           "needed": 0,
           "unneeded": 0,
@@ -288,81 +467,81 @@
         {
           "service": "orders-api",
           "name": "POST /orders",
-          "spans": 12000,
-          "p50_ms": 14.481635,
-          "p95_ms": 34.727254,
+          "spans": 14800,
+          "p50_ms": 14.348954,
+          "p95_ms": 34.074513,
           "error_rate": 0
         },
         {
           "service": "orders-api",
           "name": "publish order.created",
-          "spans": 12000,
-          "p50_ms": 14.167099,
-          "p95_ms": 34.167313,
+          "spans": 14800,
+          "p50_ms": 14.044204,
+          "p95_ms": 33.406843,
           "error_rate": 0
         },
         {
           "service": "orders-worker",
           "name": "process order.created",
-          "spans": 12000,
-          "p50_ms": 1.656878,
-          "p95_ms": 9.879311,
+          "spans": 14800,
+          "p50_ms": 1.650195,
+          "p95_ms": 9.645744,
           "error_rate": 0
         },
         {
           "service": "orders-worker",
           "name": "POST /internal/orders/:id/transitions",
-          "spans": 12000,
-          "p50_ms": 0.885357,
-          "p95_ms": 7.787195,
+          "spans": 14800,
+          "p50_ms": 0.880921,
+          "p95_ms": 7.579015,
           "error_rate": 0
         },
         {
           "service": "orders-worker",
           "name": "ack",
-          "spans": 12000,
-          "p50_ms": 0.692707,
+          "spans": 14800,
+          "p50_ms": 0.69002,
           "p95_ms": 1.956336,
           "error_rate": 0
         },
         {
           "service": "orders-queue",
           "name": "GET /topics/:topic/stats",
-          "spans": 483,
-          "p50_ms": 0.186066,
-          "p95_ms": 0.57426,
+          "spans": 596,
+          "p50_ms": 0.184351,
+          "p95_ms": 0.565074,
           "error_rate": 0
         },
         {
           "service": "orders-api",
           "name": "POST /internal/orders/:id/transitions",
-          "spans": 12000,
-          "p50_ms": 0.184161,
-          "p95_ms": 0.347723,
+          "spans": 14800,
+          "p50_ms": 0.183379,
+          "p95_ms": 0.347033,
           "error_rate": 0
         },
         {
           "service": "orders-queue",
           "name": "POST /topics/:topic/messages",
-          "spans": 12000,
-          "p50_ms": 0.175731,
-          "p95_ms": 0.346621,
+          "spans": 14800,
+          "p50_ms": 0.174402,
+          "p95_ms": 0.341404,
           "error_rate": 0
         },
         {
           "service": "orders-queue",
           "name": "POST /leases/:leaseId/ack",
-          "spans": 12000,
-          "p50_ms": 0.136422,
-          "p95_ms": 0.334407,
+          "spans": 14800,
+          "p50_ms": 0.135193,
+          "p95_ms": 0.334563,
           "error_rate": 0
         },
         {
           "service": "orders-api",
           "name": "GET /orders/:id",
-          "spans": 12000,
-          "p50_ms": 0.125762,
-          "p95_ms": 0.19736,
+          "spans": 14800,
+          "p50_ms": 0.124942,
+          "p95_ms": 0.196866,
           "error_rate": 0
         }
       ]
