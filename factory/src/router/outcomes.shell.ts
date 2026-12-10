@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { parseDecisions } from './decide.ts';
 import { applyResolution } from './resolve.ts';
-import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix } from './outcomes.ts';
+import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix, type ClosedPr } from './outcomes.ts';
 import { loadSettings } from '../graph/config.ts';
 
 const { values } = parseArgs({ options: { days: { type: 'string' }, decisions: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
@@ -49,7 +49,26 @@ try {
       fixes.push({ issue, pr: p.number, mergedAt: p.merged_at, authorIsBot: p.user?.type === 'Bot', headRef: p.head?.ref, paths: files.map((f) => f.filename) });
     }
   }
-  const found = inferResolutions(decisions, merges, fixes, Date.now(), Number(values.days ?? 7));
+  const asked = new Set(decisions.filter((d) => d.choice === 'ask' && d.resolution === null)
+    .map((d) => Number(d.task_id.match(/^issue-(\d+)$/)?.[1])).filter(Boolean));
+  const list = (path: string): any[] => JSON.parse(sh('gh', ['api', '--paginate', '--slurp', `repos/{owner}/{repo}/${path}?per_page=100`])).flat();
+  const windowStart = Date.now() - Number(values.days ?? 7) * 86_400_000;
+  const closed: ClosedPr[] = [];
+  for (const p of prs) {
+    const m = String(p.head?.ref ?? '').match(/^factory\/(\d+)-/);
+    if (!m || !asked.has(Number(m[1])) || !p.closed_at || Date.parse(p.closed_at) < windowStart) continue;
+    // The factory pushes and comments under the PR author's token: only others' activity is a human change.
+    const own = p.user?.login;
+    const human = (x: any) => x.user?.type !== 'Bot' && x.user?.login !== own;
+    closed.push({ issue: Number(m[1]), pr: p.number, closedAt: p.closed_at, mergedAt: p.merged_at ?? null,
+      commitsAt: list(`pulls/${p.number}/commits`).filter((c) => (c.author?.login ?? c.committer?.login) !== own && c.author?.type !== 'Bot')
+        .map((c) => c.commit?.committer?.date).filter(Boolean),
+      // An empty approval is not a change request; only requested changes or a commented review with a body count.
+      reviewsAt: [...list(`pulls/${p.number}/reviews`).filter((r) => human(r) && (r.state === 'CHANGES_REQUESTED' || (r.state === 'COMMENTED' && String(r.body ?? '').trim())))
+        .map((r) => r.submitted_at),
+        ...list(`pulls/${p.number}/comments`).filter(human).map((r) => r.created_at)].filter(Boolean) });
+  }
+  const found = inferResolutions(decisions, merges, fixes, Date.now(), Number(values.days ?? 7), closed);
   let applied = 0;
   for (const { id, resolution } of found) {
     const r = applyResolution(text, id, resolution);

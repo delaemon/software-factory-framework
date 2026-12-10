@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix } from '../../src/router/outcomes.ts';
+import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix, type ClosedPr } from '../../src/router/outcomes.ts';
 import type { DecisionRecord } from '../../src/router/decide.ts';
 
 const dec = (o: Partial<DecisionRecord>): DecisionRecord => ({
@@ -43,6 +43,33 @@ test('exhausted ask + human code fix => needed; docs-only or bot fix => nothing'
   assert.deepEqual(inferResolutions([ask], [], [fix({ headRef: 'factory/5-retry' })], NOW), []);
   assert.equal(inferResolutions([ask], [], [fix({ headRef: 'fix/by-hand' })], NOW).length, 1);
   assert.deepEqual(inferResolutions([dec({ choice: 'ask', reason: 'low_confidence' })], [], [fix()], NOW), []);
+});
+
+test('ask on a factory PR resolves from how the human closed it', () => {
+  const ask = dec({ id: 'a1', ts: '2026-12-01T00:00:00Z', choice: 'ask', reason: 'hard:high_risk_requires_human' });
+  const pr = (o: Partial<ClosedPr> = {}): ClosedPr => ({ issue: 5, pr: 7, closedAt: '2026-12-02T00:00:00Z', mergedAt: '2026-12-02T00:00:00Z', commitsAt: [], reviewsAt: [], ...o });
+  const run = (c: ClosedPr, d = ask) => inferResolutions([d], [], [], NOW, 7, [c]);
+  assert.equal(run(pr())[0].resolution.verdict, 'unneeded');
+  assert.equal(run(pr())[0].resolution.by, 'outcome');
+  assert.equal(run(pr({ commitsAt: ['2026-12-01T12:00:00Z'] }))[0].resolution.verdict, 'needed');
+  assert.equal(run(pr({ reviewsAt: ['2026-12-01T12:00:00Z'] }))[0].resolution.verdict, 'needed');
+  assert.equal(run(pr({ mergedAt: null }))[0].resolution.verdict, 'needed');
+  assert.equal(run(pr({ commitsAt: ['2026-11-30T00:00:00Z'] }))[0].resolution.verdict, 'unneeded');
+  assert.deepEqual(run(pr(), dec({ ...ask, resolution: { by: 'human', verdict: 'needed', note: '' } })), []);
+  assert.deepEqual(run(pr({ issue: 6 })), []);
+  assert.deepEqual(run(pr({ closedAt: '2026-11-30T00:00:00Z' })), []);
+  const older = dec({ ...ask, id: 'a0', ts: '2026-11-20T00:00:00Z' });
+  assert.deepEqual(inferResolutions([older, ask], [], [], NOW, 7, [pr()]).map((x) => x.id), ['a1']);
+});
+
+test('a closed PR resolves one ask only, even across repeated runs', () => {
+  const older = dec({ id: 'a0', ts: '2026-11-20T00:00:00Z', choice: 'ask', reason: 'low_confidence' });
+  const ask = dec({ id: 'a1', ts: '2026-12-01T00:00:00Z', choice: 'ask', reason: 'low_confidence' });
+  const c: ClosedPr = { issue: 5, pr: 7, closedAt: '2026-12-02T00:00:00Z', mergedAt: '2026-12-02T00:00:00Z', commitsAt: [], reviewsAt: [] };
+  const first = inferResolutions([older, ask], [], [], NOW, 7, [c]);
+  assert.equal(first.length, 1);
+  const again = [older, { ...ask, resolution: first[0].resolution }];
+  assert.deepEqual(inferResolutions(again, [], [], NOW, 7, [c]), []);
 });
 
 test('parseRevertedShas reads git log output', () => {

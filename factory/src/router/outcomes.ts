@@ -6,6 +6,9 @@
 //  2. auto merge that survives     => nothing (no "correct" verdict exists)
 //  3. ask on attempts_exhausted, later a merged non-bot PR closing the issue
 //     that touches code (not *.md / docs/**) => needed
+//  4. ask (any reason) on an issue whose factory PR then closed: merged with no
+//     commits and no review comments after the ask => unneeded; closed
+//     unmerged, or merged after commits/reviews => needed. One PR, one sample.
 // Already-resolved decisions are skipped, except auto -> wrong_auto (the same
 // transition applyResolution allows).
 import type { DecisionRecord, Resolution } from './decide.ts';
@@ -20,6 +23,9 @@ export interface FactoryMerge {
  * "not a bot" alone would count the factory's own next attempt as a human fix.
  */
 export interface HumanFix { issue: number; pr: number; mergedAt: string; authorIsBot: boolean; headRef?: string; paths: string[] }
+
+/** A factory PR that closed; commitsAt/reviewsAt are timestamps of its commits and human reviews/comments. */
+export interface ClosedPr { issue: number; pr: number; closedAt: string; mergedAt: string | null; commitsAt: string[]; reviewsAt: string[] }
 
 const DAY = 86_400_000;
 
@@ -42,7 +48,7 @@ const within = (event: string, from: number, now: number, windowMs: number) => {
 };
 
 export function inferResolutions(
-  decisions: DecisionRecord[], merges: FactoryMerge[], fixes: HumanFix[], nowMs: number, windowDays = 7,
+  decisions: DecisionRecord[], merges: FactoryMerge[], fixes: HumanFix[], nowMs: number, windowDays = 7, closed: ClosedPr[] = [],
 ): { id: string; resolution: Resolution }[] {
   const windowMs = windowDays * DAY;
   const out: { id: string; resolution: Resolution }[] = [];
@@ -69,6 +75,23 @@ export function inferResolutions(
       const fix = fixes.find((f) => f.issue === n && !f.authorIsBot && !(f.headRef ?? '').startsWith('factory/') && Date.parse(f.mergedAt) >= dts && f.paths.some(isCodePath));
       if (fix) out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'needed', note: `human fix PR #${fix.pr} touched code` } });
     }
+  }
+  const done = new Set(out.map((o) => o.id));
+  for (const c of closed) {
+    // A PR already used as evidence never resolves a second (older) ask on later runs.
+    if (decisions.some((d) => d.resolution?.by === 'outcome' && d.resolution.note.startsWith(`PR #${c.pr} `))) continue;
+    const closedAt = Date.parse(c.closedAt); if (!Number.isFinite(closedAt)) continue;
+    const ask = decisions.filter((d) => d.choice === 'ask' && d.resolution === null && issueOf(d) === c.issue && !done.has(d.id) && Date.parse(d.ts) <= closedAt)
+      .sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts))[0];
+    if (!ask) continue;
+    const after = (xs: string[]) => xs.filter((t) => Date.parse(t) > Date.parse(ask.ts)).length;
+    const extra = after(c.commitsAt), comments = after(c.reviewsAt);
+    const verdict: Resolution['verdict'] = c.mergedAt && extra === 0 && comments === 0 ? 'unneeded' : 'needed';
+    const note = !c.mergedAt ? `PR #${c.pr} closed unmerged`
+      : verdict === 'unneeded' ? `PR #${c.pr} merged clean`
+      : `PR #${c.pr} merged after ${extra} commits, ${comments} reviews`;
+    done.add(ask.id);
+    out.push({ id: ask.id, resolution: { by: 'outcome', verdict, note } });
   }
   return out;
 }
