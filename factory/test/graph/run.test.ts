@@ -30,7 +30,7 @@ test('happy path runs every node in order and auto-routes', async () => {
 });
 
 test('failing quick gates loop back to implement, then continue once green', async () => {
-  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []) });
+  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : [], { evidence: { typecheck: `typecheck broke ${WORDS[n]}` } }) });
   const s = await runFlow(h.deps, { runId: 'r2', task });
   assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
   assert.equal(s.outcome, 'pass');
@@ -42,7 +42,7 @@ test('failing quick gates loop back to implement, then continue once green', asy
 });
 
 test('implement retries resume the previous attempt session; first attempt and other roles start cold', async () => {
-  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []) });
+  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : [], { evidence: { typecheck: `typecheck broke ${WORDS[n]}` } }) });
   await runFlow(h.deps, { runId: 'r2s', task });
   const impl = h.engine.calls.filter((c) => c.role === 'implementer');
   assert.equal(impl.length, 3);
@@ -57,8 +57,19 @@ test('implement retries resume the previous attempt session; first attempt and o
   assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), flow).sessions['implement'], ends.at(-1).session_id);
 });
 
-test('attempt cap: gates that never pass route with attempts_exhausted after 3 implements', async () => {
+const WORDS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot'];
+const changing = (tier: any, n: number) => gate(tier, ['tests'], { evidence: { tests: `${WORDS[n]} broke` } });
+
+test('identical gate fingerprint on two attempts stops implement retries', async () => {
   const h = harness({ gates: (tier) => gate(tier, ['tests']) });
+  const s = await runFlow(h.deps, { runId: 'r3a', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 2);
+  assert.equal(h.features[0].reason_in, 'gate_no_progress:tests');
+  assert.equal(s.outcome, 'ask');
+});
+
+test('attempt cap: gates that keep failing differently route with attempts_exhausted after 3 implements', async () => {
+  const h = harness({ gates: changing });
   const s = await runFlow(h.deps, { runId: 'r3', task });
   assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
   assert.ok(!nodesRun(h.events).includes('qa'), 'never reaches qa');
@@ -135,7 +146,8 @@ test('resume continues from the event log and re-runs only the node that was ope
 });
 
 test('resume keeps attempt counts, so the cap still holds across a crash', async () => {
-  const always = (tier: any) => gate(tier, ['tests']);
+  let calls = 0; // survives the simulated crash, so the resumed run keeps failing differently
+  const always = (tier: any) => changing(tier, ++calls);
   const full = harness({ gates: always });
   await runFlow(full.deps, { runId: 'r9', task });
   const second = full.events.findIndex((e, i) => e.type === 'node_start' && e.node === 'implement' && full.events.slice(0, i).some((x) => x.type === 'node_start' && x.node === 'implement'));
