@@ -182,6 +182,14 @@
         "test": "node --test factory/test/router/outcomes.test.ts"
       },
       {
+        "name": "ask-outcome-always-needed",
+        "claim": "a clean human merge of an asked PR would be recorded as needed, so ask precision could never be measured",
+        "file": "factory/src/router/outcomes.ts",
+        "find": "const verdict: Resolution['verdict'] = c.mergedAt && extra === 0 && comments === 0 ? 'unneeded' : 'needed';",
+        "replace": "const verdict: Resolution['verdict'] = 'needed';",
+        "test": "node --test factory/test/router/outcomes.test.ts"
+      },
+      {
         "name": "native-automerge-armed",
         "claim": "merge-cli would arm GitHub auto-merge, which merges a later push on an earlier approval",
         "file": "factory/src/gates/merge-cli.ts",
