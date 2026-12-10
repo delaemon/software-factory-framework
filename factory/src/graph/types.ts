@@ -25,6 +25,8 @@ export interface FlowEdge {
   when?: Outcome | '*';
   /** Route instead once `to` has already run this many times. */
   maxAttempts?: number;
+  /** Route reason used instead of `attempts_exhausted:<to>` when maxAttempts is reached. */
+  reason?: string;
 }
 
 export interface Flow {

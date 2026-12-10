@@ -92,8 +92,26 @@ test('garbage from the reviewer is an error that routes, never a pass', async ()
   assert.equal(end.outcome, 'error');
   assert.match(end.reason, /no JSON/);
   assert.ok(!nodesRun(h.events).includes('gates_full'));
-  assert.equal(h.features[0].reason_in, 'unhandled_outcome:review:error');
+  assert.equal(h.features[0].reason_in, 'review_error');
   assert.equal(h.features[0].reviewer_verdict, 'none');
+  assert.equal(s.outcome, 'ask');
+});
+
+test('reviewer that errors once then approves reaches gates_full', async () => {
+  const h = harness({ fixture: fx({ reviewer: [{ text: 'Looks great to me, ship it!' }, verdicts.reviewer] }) });
+  const s = await runFlow(h.deps, { runId: 'r5b', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'review').length, 2);
+  assert.ok(nodesRun(h.events).includes('gates_full'));
+  assert.equal(h.features[0].reason_in, null);
+  assert.equal(s.outcome, 'pass');
+});
+
+test('reviewer that errors twice asks and runs review exactly twice', async () => {
+  const h = harness({ fixture: fx({ reviewer: [{ text: 'nope' }, { text: 'still nope' }] }) });
+  const s = await runFlow(h.deps, { runId: 'r5c', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'review').length, 2);
+  assert.ok(!nodesRun(h.events).includes('gates_full'));
+  assert.equal(h.features[0].reason_in, 'review_error');
   assert.equal(s.outcome, 'ask');
 });
 

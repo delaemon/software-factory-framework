@@ -25,6 +25,12 @@ test('maxAttempts routes once the target already ran that many times', () => {
   assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 3 }), { to: 'route', reason: 'attempts_exhausted:implement' });
 });
 
+test('review error retries once, then routes with the edge reason', () => {
+  assert.deepEqual(pickNext(change, 'review', 'error', { review: 1 }), { to: 'review' });
+  assert.deepEqual(pickNext(change, 'review', 'error', { review: 2 }), { to: 'route', reason: 'review_error' });
+  assert.deepEqual(pickNext(change, 'review', 'pass', { review: 1 }), { to: 'gates_full' });
+});
+
 test('no second trip to the router: unhandled after route ends the run', () => {
   assert.deepEqual(pickNext(change, 'publish', 'error', { route: 1 }), { to: 'end' });
   const f = parseFlow(JSON.stringify({ name: 'x', start: 'a', nodes: { a: { role: 'triage' }, r: { kind: 'route' } }, edges: [] }));
@@ -38,6 +44,9 @@ test('parseFlow rejects malformed flows', () => {
   bad({ name: 'x', start: 'a', nodes: { a: { kind: 'gates' } }, edges: [] });
   bad({ name: 'x', start: 'a', nodes: { a: { role: 'r' } }, edges: [{ from: 'a', to: 'a', when: 'maybe' }] });
   bad({ name: 'x', start: 'a', nodes: { a: { role: 'r' } }, edges: [{ from: 'a', to: 'a', when: 'fail', maxAttempts: 2 }] });
+  const rt = { a: { role: 'r' }, r: { kind: 'route' } };
+  bad({ name: 'x', start: 'a', nodes: rt, edges: [{ from: 'a', to: 'a', when: 'fail', maxAttempts: 2, reason: 5 }] });
+  bad({ name: 'x', start: 'a', nodes: rt, edges: [{ from: 'a', to: 'a', when: 'fail', reason: 'x' }] });
   bad({ name: 'x', start: 'a', nodes: { a: { kind: 'route' }, b: { kind: 'route' } }, edges: [] });
 });
 
