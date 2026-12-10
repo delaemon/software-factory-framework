@@ -31,6 +31,14 @@
         "test": "node --test factory/test/graph/models.test.ts"
       },
       {
+        "name": "gate-no-progress-ignored",
+        "claim": "an identical gate failure on two attempts would keep spending implement attempts until maxAttempts",
+        "file": "factory/src/graph/run.ts",
+        "find": "if (stuck) next =",
+        "replace": "if (false && stuck) next =",
+        "test": "node --test factory/test/graph/run.test.ts"
+      },
+      {
         "name": "discount-whole-quantity-tiers",
         "claim": "every unit would get the best tier reached, so 50 units would cost less than 49 and no test would notice",
         "file": "apps/orders/packages/core/src/pricing.ts",

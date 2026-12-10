@@ -14,6 +14,7 @@ import { maxRisk } from '../router/route.ts';
 import { kindOf, pickNext, routeNodeOf } from './flow.ts';
 import { parseVerdict } from './verdict.ts';
 import { buildPrompt } from './prompt.ts';
+import { noProgress } from './fingerprint.ts';
 
 export interface RouteOutcome { id: string; choice: 'auto' | 'ask'; confidence: number; reason: string }
 
@@ -253,6 +254,11 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       const visitsNow = { ...s.visits };
       let next = pickNext(flow, nodeId, res.outcome, visitsNow);
       const pastRoute = !!routeNode && (s.visits[routeNode] ?? 0) > 0;
+      // The same gate failing the same way twice: another attempt cannot see what is wrong. Ask instead.
+      if (kindOf(node) === 'gates' && res.outcome === 'fail' && next.to && routeNode && next.to !== routeNode && !pastRoute) {
+        const stuck = noProgress(s.outputs[nodeId]?.output as GateRun | undefined, res.output as GateRun);
+        if (stuck) next = { to: routeNode, reason: `gate_no_progress:${stuck}` };
+      }
       // Rule 19: the global spend cap diverts to the router (which must ask).
       if (spendAfter >= deps.limits.budgetUsd && kindOf(node) === 'agent' && !pastRoute && next.to !== null) {
         next = routeNode && nodeId !== routeNode ? { to: routeNode, reason: 'budget_exhausted' } : { to: null, reason: 'budget_exhausted' };
