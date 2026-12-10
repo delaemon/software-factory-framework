@@ -106,7 +106,8 @@ Node kinds: `agent` (default when `role` is set), `gates`, `route`, `action`
 matches any outcome; an outcome with no edge goes to the route node
 (`unhandled_outcome`). Gates exit 3 is outcome `error`, never `pass`.
 `when` matches the previous node's `outcome`. Exceeding `maxAttempts` routes to
-`route` with reason `attempts_exhausted`.
+`route` with reason `attempts_exhausted`, unless the edge sets `reason`, which is
+used instead (it requires `maxAttempts`).
 
 ## Decision log (the learning data for ask-vs-automate)
 
