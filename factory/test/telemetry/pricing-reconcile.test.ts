@@ -38,4 +38,8 @@ test("pricingVerified covers only models used; unpriced or unverified ones fail 
   assert.equal(pricingVerified(t, [{ model: "claude-haiku-5-5" }, { model: "claude-fable-5-2" }]), false);
   assert.equal(pricingVerified(t, [{ model: "claude-haiku-5-5" }, { model: "(none)" }]), false);
   assert.equal(pricingVerified(t, []), false);
+  // fake-engine rows are not real calls: ignored, but never enough on their own
+  assert.equal(pricingVerified(t, [{ engine: "claude-code", model: "claude-opus-5-5" }, { engine: "fake", model: "fake" }]), true);
+  assert.equal(pricingVerified(t, [{ engine: "fake", model: "fake" }]), false);
+  assert.equal(pricingVerified(t, [{ engine: "fake", model: "fake" }, { engine: "claude-code", model: "claude-fable-5-2" }]), false);
 });

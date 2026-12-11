@@ -61,9 +61,9 @@ function writeAtomic(path: string, text: string): void {
   renameSync(tmp, path);
 }
 
-/** True only if real calls used at least one model and every model used is priced and verified. */
+/** True only if real calls used at least one model and every model used is priced and verified. Rows from the `fake` engine are not real calls and are ignored. */
 export function pricingVerified(pricing: PricingTable, rows: Array<Record<string, unknown>>): boolean {
-  const models = new Set(rows.map((r) => String(r.model ?? "(none)")));
+  const models = new Set(rows.filter((r) => String(r.engine) !== "fake").map((r) => String(r.model ?? "(none)")));
   if (models.size === 0) return false;
   for (const m of models) if (priceFor(m, pricing)?.verified !== true) return false;
   return true;
