@@ -6,6 +6,14 @@
 //  2. auto merge that survives     => nothing (no "correct" verdict exists)
 //  3. ask on attempts_exhausted, later a merged non-bot PR closing the issue
 //     that touches code (not *.md / docs/**) => needed
+//  4. any other still-unresolved HARD ask (hard:*): the factory PR for that issue
+//     (factory/<n>-*) that closed after the ask. Closed unmerged => needed;
+//     merged with commits added after the ask => needed (a person changed it);
+//     merged with none => unneeded. "Merged unchanged" is inferred: nobody need
+//     have said /factory go, only that no one changed the PR before it merged.
+//     Merge commits and bot-authored commits do not count as a person's change
+//     (see toPrOutcome). Soft asks are never resolved here, and learn.ts
+//     ignores hard asks, so this changes measurement, not routing.
 // Already-resolved decisions are skipped, except auto -> wrong_auto (the same
 // transition applyResolution allows).
 import type { DecisionRecord, Resolution } from './decide.ts';
@@ -20,6 +28,28 @@ export interface FactoryMerge {
  * "not a bot" alone would count the factory's own next attempt as a human fix.
  */
 export interface HumanFix { issue: number; pr: number; mergedAt: string; authorIsBot: boolean; headRef?: string; paths: string[] }
+
+/** A factory PR (head ref factory/<issue>-*) that has closed, merged or not. */
+export interface FactoryPrOutcome { issue: number; pr: number; state: 'merged' | 'closed'; at: string; lastCommitAt: string | null }
+
+/** Shape of the gh pulls / pulls/<n>/commits fields used by toPrOutcome. */
+export interface GhPr { number: number; merged_at?: string | null; closed_at?: string | null }
+export interface GhCommit { parents?: unknown[]; author?: { type?: string } | null; commit?: { author?: { name?: string; email?: string } | null; committer?: { date?: string; name?: string; email?: string } } }
+
+/** Identity the factory commits under (workspace.ts, publish-data.ts); it maps to no GitHub account, so author is null. */
+export const FACTORY_EMAIL = 'factory@users.noreply.github.com';
+export const FACTORY_NAME = 'sff-factory';
+const isFactoryCommit = (c: GhCommit) => [c.commit?.author, c.commit?.committer].some((a) => a?.email === FACTORY_EMAIL || a?.name === FACTORY_NAME);
+
+/** gh output -> FactoryPrOutcome. lastCommitAt = newest non-merge commit that is neither a bot's nor the factory's own (a person's change). */
+export function toPrOutcome(issue: number, p: GhPr, commits: GhCommit[]): FactoryPrOutcome {
+  const dates = commits
+    .filter((c) => (c.parents?.length ?? 1) <= 1 && c.author?.type !== 'Bot' && !isFactoryCommit(c))
+    .map((c) => c.commit?.committer?.date ?? '').filter((d) => Number.isFinite(Date.parse(d)))
+    .sort((a, b) => Date.parse(b) - Date.parse(a));
+  return { issue, pr: p.number, state: p.merged_at ? 'merged' : 'closed', at: (p.merged_at ?? p.closed_at) as string,
+    lastCommitAt: dates[0] ?? null };
+}
 
 const DAY = 86_400_000;
 
@@ -43,6 +73,7 @@ const within = (event: string, from: number, now: number, windowMs: number) => {
 
 export function inferResolutions(
   decisions: DecisionRecord[], merges: FactoryMerge[], fixes: HumanFix[], nowMs: number, windowDays = 7,
+  prOutcomes: FactoryPrOutcome[] = [],
 ): { id: string; resolution: Resolution }[] {
   const windowMs = windowDays * DAY;
   const out: { id: string; resolution: Resolution }[] = [];
@@ -67,7 +98,20 @@ export function inferResolutions(
       if (r) out.push({ id: d.id, resolution: r });
     } else if (d.choice === 'ask' && d.resolution === null && d.reason.startsWith('hard:attempts_exhausted')) {
       const fix = fixes.find((f) => f.issue === n && !f.authorIsBot && !(f.headRef ?? '').startsWith('factory/') && Date.parse(f.mergedAt) >= dts && f.paths.some(isCodePath));
-      if (fix) out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'needed', note: `human fix PR #${fix.pr} touched code` } });
+      if (fix) { out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'needed', note: `human fix PR #${fix.pr} touched code` } }); continue; }
+    }
+    if (d.choice === 'ask' && d.resolution === null && d.reason.startsWith('hard:')) {
+      // First PR to close inside the window after this ask, and only if no later unresolved hard
+      // ask on the issue precedes that close (an earlier ask belongs to an earlier run).
+      const o = prOutcomes.filter((x) => x.issue === n && Date.parse(x.at) >= dts && Date.parse(x.at) <= dts + windowMs)
+        .sort((x, y) => Date.parse(x.at) - Date.parse(y.at))[0];
+      if (!o) continue;
+      const later = decisions.some((e) => e !== d && e.choice === 'ask' && e.resolution === null && e.reason.startsWith('hard:')
+        && issueOf(e) === n && Date.parse(e.ts) > dts && Date.parse(e.ts) <= Date.parse(o.at));
+      if (later) continue;
+      if (o.state === 'closed') out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'needed', note: `factory PR #${o.pr} closed unmerged` } });
+      else if (o.lastCommitAt && Date.parse(o.lastCommitAt) > dts) out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'needed', note: `factory PR #${o.pr} changed after ask` } });
+      else out.push({ id: d.id, resolution: { by: 'outcome', verdict: 'unneeded', note: `factory PR #${o.pr} merged with no human change after the ask (inferred)` } });
     }
   }
   return out;

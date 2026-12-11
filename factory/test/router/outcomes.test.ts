@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix } from '../../src/router/outcomes.ts';
+import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix, type FactoryPrOutcome, toPrOutcome } from '../../src/router/outcomes.ts';
 import type { DecisionRecord } from '../../src/router/decide.ts';
 
 const dec = (o: Partial<DecisionRecord>): DecisionRecord => ({
@@ -43,6 +43,47 @@ test('exhausted ask + human code fix => needed; docs-only or bot fix => nothing'
   assert.deepEqual(inferResolutions([ask], [], [fix({ headRef: 'factory/5-retry' })], NOW), []);
   assert.equal(inferResolutions([ask], [], [fix({ headRef: 'fix/by-hand' })], NOW).length, 1);
   assert.deepEqual(inferResolutions([dec({ choice: 'ask', reason: 'low_confidence' })], [], [fix()], NOW), []);
+});
+
+const po = (o: Partial<FactoryPrOutcome> = {}): FactoryPrOutcome => ({ issue: 5, pr: 7, state: 'merged', at: '2026-12-03T00:00:00Z', lastCommitAt: '2026-11-30T12:00:00Z', ...o });
+const hardAsk = dec({ choice: 'ask', reason: 'hard:high_risk_requires_human' });
+
+test('hard ask: PR merged unchanged => unneeded; changed after ask => needed; closed unmerged => needed', () => {
+  assert.equal(inferResolutions([hardAsk], [], [], NOW, 7, [po()])[0].resolution.verdict, 'unneeded');
+  assert.equal(inferResolutions([hardAsk], [], [], NOW, 7, [po({ lastCommitAt: '2026-12-02T00:00:00Z' })])[0].resolution.verdict, 'needed');
+  assert.equal(inferResolutions([hardAsk], [], [], NOW, 7, [po({ state: 'closed', lastCommitAt: null })])[0].resolution.verdict, 'needed');
+});
+
+test('PR outcome never resolves soft asks, resolved asks, other issues or PRs closed before the ask', () => {
+  assert.deepEqual(inferResolutions([dec({ choice: 'ask', reason: 'uncertain:0.5' })], [], [], NOW, 7, [po()]), []);
+  assert.deepEqual(inferResolutions([{ ...hardAsk, resolution: { by: 'human', verdict: 'needed', note: '' } }], [], [], NOW, 7, [po()]), []);
+  assert.deepEqual(inferResolutions([hardAsk], [], [], NOW, 7, [po({ issue: 6 })]), []);
+  assert.deepEqual(inferResolutions([hardAsk], [], [], NOW, 7, [po({ at: '2026-11-30T00:00:00Z' })]), []);
+});
+
+test('toPrOutcome: state/at from merged_at else closed_at; bot and merge commits are not a person changing it', () => {
+  const c = (date: string, o: object = {}) => ({ parents: [1], author: { type: 'User' }, commit: { committer: { date } }, ...o });
+  const merged = toPrOutcome(5, { number: 7, merged_at: '2026-12-03T00:00:00Z', closed_at: '2026-12-03T00:00:01Z' },
+    [c('2026-12-01T00:00:00Z'), c('2026-12-02T00:00:00Z', { author: { type: 'Bot' } }), c('2026-12-02T12:00:00Z', { parents: [1, 2] })]);
+  assert.deepEqual(merged, { issue: 5, pr: 7, state: 'merged', at: '2026-12-03T00:00:00Z', lastCommitAt: '2026-12-01T00:00:00Z' });
+  const closed = toPrOutcome(5, { number: 8, merged_at: null, closed_at: '2026-12-04T00:00:00Z' }, [c('2026-12-02T00:00:00Z', { author: { type: 'Bot' } })]);
+  assert.deepEqual(closed, { issue: 5, pr: 8, state: 'closed', at: '2026-12-04T00:00:00Z', lastCommitAt: null });
+});
+
+test('factory-identity commit after the ask (author null, factory email) is not a human change => merged PR is unneeded', () => {
+  const fc = { parents: [1], author: null, commit: { author: { name: 'sff-factory', email: 'factory@users.noreply.github.com' }, committer: { date: '2026-12-02T00:00:00Z', name: 'sff-factory', email: 'factory@users.noreply.github.com' } } };
+  const o = toPrOutcome(5, { number: 7, merged_at: '2026-12-03T00:00:00Z' }, [fc]);
+  assert.equal(o.lastCommitAt, null);
+  assert.equal(inferResolutions([hardAsk], [], [], NOW, 7, [o])[0].resolution.verdict, 'unneeded');
+  const human = { ...fc, commit: { author: { name: 'Pat', email: 'pat@example.com' }, committer: { date: '2026-12-02T00:00:00Z', name: 'Pat', email: 'pat@example.com' } } };
+  assert.equal(toPrOutcome(5, { number: 7, merged_at: '2026-12-03T00:00:00Z' }, [fc, human]).lastCommitAt, '2026-12-02T00:00:00Z');
+});
+
+test('PR outside the window is ignored; an earlier ask is not resolved by a PR that belongs to a later ask', () => {
+  assert.deepEqual(inferResolutions([hardAsk], [], [], NOW, 7, [po({ at: '2026-12-20T00:00:00Z' })]), []);
+  const later = dec({ id: 'd2', ts: '2026-12-02T00:00:00Z', choice: 'ask', reason: 'hard:weakens_guard' });
+  const r = inferResolutions([hardAsk, later], [], [], NOW, 7, [po()]);
+  assert.deepEqual(r.map((x) => x.id), ['d2']);
 });
 
 test('parseRevertedShas reads git log output', () => {
