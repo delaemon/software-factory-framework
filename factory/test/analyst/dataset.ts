@@ -124,7 +124,7 @@ export function orders(): SpanSpec[] {
 }
 
 // Decisions: autos d1 unneeded, d3 wrong_auto, d5 unresolved -> auto_error_rate 1/2.
-// Reasons: d2,d4 hard:weakens_guard; d6 hard:gates_failed:2; d7 soft uncertain; autos soft confident.
+// Reasons: d2,d4 hard:weakens_guard; d6 hard:attempts_exhausted:implement (rolls up to attempts_exhausted); d7 soft uncertain; autos soft confident.
 // Asks: d2 needed, d4 unneeded, d6 needed, d7 unresolved -> ask_precision 2/3.
 export const DECISIONS = [
   { id: "d1", run_id: "r1", choice: "auto", verdict: "unneeded", reason: "confident:0.8>=0.55 (x)" },
@@ -132,7 +132,7 @@ export const DECISIONS = [
   { id: "d3", run_id: "r4", choice: "auto", verdict: "wrong_auto", reason: "confident:0.8>=0.55 (x)" },
   { id: "d4", run_id: "r5", choice: "ask", verdict: "unneeded", reason: "hard:weakens_guard" },
   { id: "d5", run_id: "r6", choice: "auto", verdict: null, reason: "confident:0.8>=0.55 (x)" },
-  { id: "d6", run_id: "r7", choice: "ask", verdict: "needed", reason: "hard:gates_failed:2" },
+  { id: "d6", run_id: "r7", choice: "ask", verdict: "needed", reason: "hard:attempts_exhausted:implement" },
   { id: "d7", run_id: "r8", choice: "ask", verdict: null, reason: "uncertain:0.4<0.55 (x)" },
 ].map((d, i) => ({
   id: d.id, ts: `2026-11-30T00:00:0${i}Z`, run_id: d.run_id, task_id: `task-${d.run_id}`, choice: d.choice,

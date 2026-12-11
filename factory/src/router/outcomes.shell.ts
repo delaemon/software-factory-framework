@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { parseDecisions } from './decide.ts';
 import { applyResolution } from './resolve.ts';
-import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix } from './outcomes.ts';
+import { inferResolutions, parseRevertedShas, type FactoryMerge, type HumanFix, type FactoryPrOutcome, toPrOutcome } from './outcomes.ts';
 import { loadSettings } from '../graph/config.ts';
 
 const { values } = parseArgs({ options: { days: { type: 'string' }, decisions: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
@@ -49,7 +49,20 @@ try {
       fixes.push({ issue, pr: p.number, mergedAt: p.merged_at, authorIsBot: p.user?.type === 'Bot', headRef: p.head?.ref, paths: files.map((f) => f.filename) });
     }
   }
-  const found = inferResolutions(decisions, merges, fixes, Date.now(), Number(values.days ?? 7));
+  const windowMs = Number(values.days ?? 7) * 864e5;
+  const hardAsks = decisions.filter((d) => d.choice === 'ask' && d.resolution === null && d.reason.startsWith('hard:'))
+    .map((d) => ({ issue: Number(d.task_id.match(/^issue-(\d+)$/)?.[1]), ts: Date.parse(d.ts) })).filter((a) => a.issue);
+  const prOutcomes: FactoryPrOutcome[] = [];
+  for (const p of prs) {
+    const m = String(p.head?.ref ?? '').match(/^factory\/(\d+)-/);
+    if (!m) continue;
+    const at = Date.parse(p.merged_at ?? p.closed_at);
+    // Only PRs that closed inside the window after some unresolved hard ask on the issue.
+    if (!hardAsks.some((a) => a.issue === Number(m[1]) && at >= a.ts && at <= a.ts + windowMs)) continue;
+    const commits: any[] = JSON.parse(sh('gh', ['api', '--paginate', '--slurp', `repos/{owner}/{repo}/pulls/${p.number}/commits?per_page=100`])).flat();
+    prOutcomes.push(toPrOutcome(Number(m[1]), p, commits));
+  }
+  const found = inferResolutions(decisions, merges, fixes, Date.now(), Number(values.days ?? 7), prOutcomes);
   let applied = 0;
   for (const { id, resolution } of found) {
     const r = applyResolution(text, id, resolution);
