@@ -203,3 +203,13 @@ test('gates exit 3 (did not run) is an error outcome, never a pass', async () =>
   assert.equal(h.features[0].gates_ran, false);
   assert.equal(s.outcome, 'ask');
 });
+
+test('a blocked implementer asks once with implementer_blocked and is not retried', async () => {
+  const h = harness({ fixture: fx({ implementer: [{ json: { status: 'blocked', summary: 'cannot find module X', files_changed: [] } }] }) });
+  const s = await runFlow(h.deps, { runId: 'r-blocked', task });
+  const ran = nodesRun(h.events);
+  assert.deepEqual(ran, ['triage', 'plan', 'implement', 'route', 'publish', 'end']);
+  assert.equal(ran.filter((n) => n === 'implement').length, 1);
+  assert.equal(h.features[0].reason_in, 'implementer_blocked');
+  assert.equal(s.outcome, 'ask');
+});

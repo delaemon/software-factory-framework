@@ -26,6 +26,7 @@ export function parseFlow(text: string, source = 'flow'): Flow {
     if (!f.nodes[e.from]) err(`edge from unknown node ${e.from}`);
     if (!f.nodes[e.to]) err(`edge to unknown node ${e.to}`);
     if (e.when !== undefined && e.when !== '*' && !OUTCOMES.includes(e.when)) err(`edge ${e.from}->${e.to}: bad when ${e.when}`);
+    if (e.reason !== undefined && !(typeof e.reason === 'string' && e.reason.length > 0)) err(`edge ${e.from}->${e.to}: bad reason`);
     if (e.maxAttempts !== undefined && !(Number.isInteger(e.maxAttempts) && e.maxAttempts > 0)) err(`edge ${e.from}->${e.to}: bad maxAttempts`);
     if (e.maxAttempts !== undefined && !routes.length) err(`edge ${e.from}->${e.to}: maxAttempts needs a route node`);
   }
@@ -60,5 +61,5 @@ export function pickNext(flow: Flow, from: string, outcome: Outcome, visits: Rec
   if (edge.maxAttempts !== undefined && (visits[edge.to] ?? 0) >= edge.maxAttempts) {
     return toRoute(`attempts_exhausted:${edge.to}`);
   }
-  return { to: edge.to };
+  return edge.reason !== undefined ? { to: edge.to, reason: edge.reason } : { to: edge.to };
 }
