@@ -12,6 +12,7 @@ export interface PromptInput {
   gateRun?: GateRun;                   // most recent failing gates, for retries
   diff?: string;
   inputs?: Record<string, string>;
+  previous?: unknown;                  // this node's own verdict from the prior attempt (resumed qa/reviewer)
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n…[truncated ${s.length - n} chars]` : s);
@@ -27,6 +28,10 @@ export function buildPrompt(p: PromptInput): string {
   if (p.gateRun && (p.gateRun.failed.length || p.gateRun.didNotRun.length)) {
     parts.push(`## Gates (${p.gateRun.tier}) failed: ${p.gateRun.failed.join(', ') || 'none'}; did not run: ${p.gateRun.didNotRun.join(', ') || 'none'}\n` +
       Object.entries(p.gateRun.evidence).map(([g, e]) => `### ${g}\n${clip(e, 2000)}`).join('\n'));
+  }
+  if (p.previous !== undefined) {
+    parts.push(`## Your previous verdict (attempt ${p.attempt - 1})\n${clip(JSON.stringify(p.previous), 3000)}\n` +
+      'The diff below changed since then. Re-check it against this verdict on its merits; do not simply repeat it.');
   }
   for (const [name, body] of Object.entries(p.inputs ?? {})) parts.push(`## Input: ${name}\n${clip(body, 20000)}`);
   if (p.diff !== undefined) parts.push('## Diff under review\n```diff\n' + clip(p.diff || '(empty diff)', 30000) + '\n```');

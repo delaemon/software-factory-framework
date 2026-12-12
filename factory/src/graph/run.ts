@@ -168,19 +168,23 @@ async function execAgent(deps: RunDeps, s: RunState, nodeId: string, attempt: nu
     inputs[name] = body;
   }
   const prior = verdictsByRole(deps.flow, s);
+  // A resumed qa/reviewer session sees its own last verdict so it re-checks the new diff against it.
+  const isVerdictRole = role === 'qa' || role === 'reviewer';
+  const previous = attempt > 1 && isVerdictRole ? s.outputs[nodeId]?.output : undefined;
   delete prior[role];
   const lastGates = s.lastGates && (s.lastGates.failed.length || s.lastGates.didNotRun.length) ? s.lastGates : undefined;
   const prompt = buildPrompt({
     role, task: s.task, attempt, outputSpec: r.def.output, prior,
     gateRun: role === 'implementer' ? lastGates : undefined,
     diff: node.diff ? await deps.observe.diff() : undefined,
-    inputs,
+    inputs, previous,
   });
   const remaining = Math.max(0, deps.limits.budgetUsd - s.spend);
   const res = await deps.engine.run({
     role, prompt, cwd: deps.cwd, model: r.model, maxTurns: r.def.maxTurns, budgetUsd: remaining,
     allowedTools: r.def.allowedTools, skill: node.skill, systemPrompt: r.def.body, timeoutMs: deps.limits.timeoutMs,
     resumeSessionId: role === 'implementer' && attempt > 1 ? s.sessions[nodeId] : undefined,
+    ...(isVerdictRole && attempt > 1 ? { resumeSessionId: s.sessions[nodeId] } : {}),
     attributes: { 'factory.run_id': s.runId, 'factory.node': nodeId, 'factory.flow': deps.flow.name, 'factory.task_id': s.task.id, 'factory.attempt': String(attempt) },
   });
   if (!res.ok) return { outcome: res.error?.startsWith('budget_exceeded') ? 'budget' : 'error', reason: `engine:${res.error ?? 'failed'}`, costUsd: res.costUsd, sessionId: res.sessionId };

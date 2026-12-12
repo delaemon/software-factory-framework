@@ -57,6 +57,27 @@ test('implement retries resume the previous attempt session; first attempt and o
   assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), flow).sessions['implement'], ends.at(-1).session_id);
 });
 
+test('qa and review retries resume their prior session and see their previous verdict', async () => {
+  const h = harness({
+    fixture: fx({
+      qa: [{ json: { verified: false, summary: 's', evidence: [] } }, verdicts.qa],
+      reviewer: [{ json: { verdict: 'request_changes', risk: 'low', findings: [] } }, verdicts.reviewer],
+    }),
+  });
+  const s = await runFlow(h.deps, { runId: 'r2q', task });
+  assert.equal(s.outcome, 'pass');
+  for (const [role, node] of [['qa', 'qa'], ['reviewer', 'review']] as const) {
+    const calls = h.engine.calls.filter((c) => c.role === role);
+    assert.equal(calls.length, role === 'qa' ? 3 : 2, role); // a review retry also re-runs qa
+    assert.equal(calls[0].resumeSessionId, undefined);
+    for (let i = 1; i < calls.length; i++) assert.equal(calls[i].resumeSessionId, `fake-${role}-` + (h.engine.calls.indexOf(calls[i - 1]) + 1));
+    assert.doesNotMatch(calls[0].prompt, /previous verdict/);
+    for (const c of calls.slice(1)) assert.match(c.prompt, /previous verdict/);
+    const ends = h.events.filter((e) => e.type === 'node_end' && e.node === node) as any[];
+    assert.equal(replay(h.events.filter((e) => e.type !== 'run_end'), loadRepoFlow('change')).sessions[node], ends.at(-1).session_id);
+  }
+});
+
 test('attempt cap: gates that never pass route with attempts_exhausted after 3 implements', async () => {
   const h = harness({ gates: (tier) => gate(tier, ['tests']) });
   const s = await runFlow(h.deps, { runId: 'r3', task });
