@@ -153,6 +153,35 @@ test("routes and decisions: choice distribution, ask precision, auto-error rate"
   assert.equal(auto.with_route_span, 1);
   assert.equal(report.headline.ask_precision, 0.666667);
   assert.equal(report.headline.auto_error_rate, 0.5);
+  assert.equal(report.headline["ask_precision.hard"], 0.666667);
+  assert.equal(report.headline["ask_precision.threshold"], null, "unresolved threshold asks: no data, not 0");
+  assert.equal(report.headline["route.ask_share.hard"], 0);
+  assert.equal(report.headline["route.ask_share.threshold"], 0.5);
+});
+
+test("headline splits asks into hard-rule and threshold", async () => {
+  const ws = workspace();
+  writeDataset(ws.cfg.rawDir, ws.cfg.decisionsFile, [
+    {
+      trace: "B", id: "B-route-hard", parent: "B-run", name: "factory.route", startMs: 600, durMs: 1,
+      attrs: { "factory.route.choice": "ask", "factory.route.reason": "hard:high_risk_requires_human", "factory.route.confidence": 0 },
+    },
+  ]);
+  appendFileSync(ws.cfg.decisionsFile, JSON.stringify({
+    id: "d8", ts: "2026-11-30T00:00:09Z", run_id: "r9", task_id: "task-r9", choice: "ask",
+    reason: "uncertain:0.3<0.55 (x)", confidence: 0.3,
+    features: { risk: "low", paths: ["x"], gate_failures: 0, attempts: 1, cost_usd: 0, touches_factory: false, weakens_guard: false },
+    resolution: { by: "outcome", verdict: "unneeded", note: "" },
+  }) + "\n");
+  const out = await analyze({ cfg: ws.cfg, clock: DAY1, out: quiet });
+  assert.equal(out.code, 0, JSON.stringify(out.report?.errors));
+  const h = out.report!.headline;
+  assert.equal(h["route.ask_share"], 0.666667);
+  assert.equal(h["route.ask_share.hard"], 0.333333);
+  assert.equal(h["route.ask_share.threshold"], 0.333333);
+  assert.equal(h.ask_precision, 0.5);
+  assert.equal(h["ask_precision.hard"], 0.666667);
+  assert.equal(h["ask_precision.threshold"], 0);
 });
 
 test("asks by rule: hard vs soft, numeric suffix stripped, precision per rule with n", async () => {
