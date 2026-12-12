@@ -37,6 +37,7 @@ test('parseFlow rejects malformed flows', () => {
   bad({ name: 'x', start: 'a', nodes: { a: { role: 'r' } }, edges: [{ from: 'a', to: 'zz' }] });
   bad({ name: 'x', start: 'a', nodes: { a: { kind: 'gates' } }, edges: [] });
   bad({ name: 'x', start: 'a', nodes: { a: { role: 'r' } }, edges: [{ from: 'a', to: 'a', when: 'maybe' }] });
+  bad({ name: 'x', start: 'a', nodes: { a: { role: 'r' } }, edges: [{ from: 'a', to: 'a', reason: 42 }] });
   bad({ name: 'x', start: 'a', nodes: { a: { role: 'r' } }, edges: [{ from: 'a', to: 'a', when: 'fail', maxAttempts: 2 }] });
   bad({ name: 'x', start: 'a', nodes: { a: { kind: 'route' }, b: { kind: 'route' } }, edges: [] });
 });
@@ -59,4 +60,8 @@ test('role frontmatter keeps tool patterns with commas intact', () => {
   assert.equal(r.maxTurns, 4);
   assert.equal(r.body, 'body here');
   assert.throws(() => parseRole('no frontmatter'));
+});
+
+test('implement:fail routes explicitly with implementer_blocked, not unhandled_outcome', () => {
+  assert.deepEqual(pickNext(change, 'implement', 'fail', { implement: 1 }), { to: 'route', reason: 'implementer_blocked' });
 });

@@ -105,7 +105,9 @@ Node kinds: `agent` (default when `role` is set), `gates`, `route`, `action`
 `run_evals`), `end`. An edge without `when` matches `pass` only; `"when": "*"`
 matches any outcome; an outcome with no edge goes to the route node
 (`unhandled_outcome`). Gates exit 3 is outcome `error`, never `pass`.
-`when` matches the previous node's `outcome`. Exceeding `maxAttempts` routes to
+`when` matches the previous node's `outcome`. An edge may carry a `reason`
+string; taking it hands that reason to the next node (the router's `reason_in`),
+e.g. `implement` `fail` -> `route` with `implementer_blocked`. Exceeding `maxAttempts` routes to
 `route` with reason `attempts_exhausted`.
 
 ## Decision log (the learning data for ask-vs-automate)

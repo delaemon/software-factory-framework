@@ -25,6 +25,8 @@ export interface FlowEdge {
   when?: Outcome | '*';
   /** Route instead once `to` has already run this many times. */
   maxAttempts?: number;
+  /** Reason handed to the next node (the router's reason_in) when this edge is taken. */
+  reason?: string;
 }
 
 export interface Flow {
