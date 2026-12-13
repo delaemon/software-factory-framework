@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import type { ActionContext } from './run.ts';
 import { verdictsByRole } from './run.ts';
-import type { Flow, NodeResult } from './types.ts';
+import type { Flow, GateRun, NodeResult } from './types.ts';
 import type { Gh } from './github.ts';
 import { addLabel, removeLabel, comment, createPr, verdictComment, REVIEWED } from './github.ts';
 import type { Git } from './workspace.ts';
@@ -28,10 +28,17 @@ export interface ActionEnv {
   queueLabels?: string[];
 }
 
+/** When the ask is `same_failure_fingerprint`, one line per failed gate with its evidence, so the human sees what the implementer could not fix. */
+export function repeatedFailureLines(reason: string | undefined, g: GateRun | undefined): string[] {
+  if (!reason?.includes('same_failure_fingerprint') || !g?.failed.length) return [];
+  return g.failed.map((n) => `Repeated gate failure: ${n}: ${(g.evidence?.[n] ?? '').slice(0, 500)}`);
+}
+
 const summaryOf = (ctx: ActionContext, flow: Flow) => {
   const v = verdictsByRole(flow, ctx.state);
   const r = v.reviewer;
   return [
+    ...repeatedFailureLines(ctx.state.decision?.reason, ctx.state.lastGates),
     v.implementer?.summary ? `Change: ${v.implementer.summary}` : '',
     r ? `Reviewer: ${r.verdict} (risk ${r.risk}), ${r.findings?.length ?? 0} finding(s).` : 'Reviewer: did not run.',
     v.qa ? `QA: ${v.qa.verified ? 'verified' : 'NOT verified'}: ${v.qa.summary}` : 'QA: did not run.',

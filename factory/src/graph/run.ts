@@ -11,7 +11,7 @@ import type { RoleDef } from './roles.ts';
 import type { Flow, GateRun, NodeResult, Outcome, RunEvent, Task, Tier } from './types.ts';
 import type { RouteFeatures, Risk } from '../router/route.ts';
 import { maxRisk } from '../router/route.ts';
-import { kindOf, pickNext, routeNodeOf } from './flow.ts';
+import { failureFingerprint, kindOf, pickNext, routeNodeOf } from './flow.ts';
 import { parseVerdict } from './verdict.ts';
 import { buildPrompt } from './prompt.ts';
 
@@ -55,6 +55,8 @@ export interface RunState {
   outputs: Record<string, NodeRecord>;
   gates: Partial<Record<Tier, GateRun>>;
   lastGates?: GateRun;
+  /** Fingerprints of failed gates runs, in order; rebuilt from node_end events on replay. */
+  failureFingerprints: string[];
   spend: number;
   steps: number;
   current: string | null;
@@ -70,7 +72,7 @@ export interface RunState {
 export interface RunSummary { runId: string; outcome: Outcome; reason?: string; costUsd: number; state: RunState }
 
 function fresh(runId: string, flow: Flow, task: Task, params: Record<string, string>): RunState {
-  return { runId, flow: flow.name, task, params, visits: {}, outputs: {}, gates: {}, spend: 0, steps: 0,
+  return { runId, flow: flow.name, task, params, visits: {}, outputs: {}, gates: {}, failureFingerprints: [], spend: 0, steps: 0,
     current: flow.start, budgetHit: false, history: [], sessions: {} };
 }
 
@@ -83,7 +85,8 @@ export function applyEnd(s: RunState, flow: Flow, e: Extract<RunEvent, { type: '
   s.steps += 1;
   s.outputs[e.node] = { outcome: e.outcome, output: e.output, reason: e.reason };
   const n = flow.nodes[e.node];
-  if (n && kindOf(n) === 'gates' && e.output && n.tier) { s.gates[n.tier] = e.output as GateRun; s.lastGates = e.output as GateRun; }
+  if (n && kindOf(n) === 'gates' && e.output && n.tier) { s.gates[n.tier] = e.output as GateRun; s.lastGates = e.output as GateRun;
+    const fp = failureFingerprint(e.output as GateRun); if (fp) s.failureFingerprints.push(fp); }
   if (n && kindOf(n) === 'route' && e.output) s.decision = e.output as RouteOutcome;
   if (e.next_reason?.startsWith('budget_exhausted')) s.budgetHit = true;
   if (e.session_id) s.sessions[e.node] = e.session_id;
@@ -251,7 +254,9 @@ export async function runFlow(deps: RunDeps, input: RunInput): Promise<RunSummar
       const cost = res.costUsd ?? 0;
       const spendAfter = s.spend + cost;
       const visitsNow = { ...s.visits };
-      let next = pickNext(flow, nodeId, res.outcome, visitsNow);
+      const failedGates = kindOf(node) === 'gates' && res.outcome === 'fail' ? res.output as GateRun : undefined;
+      let next = pickNext(flow, nodeId, res.outcome, visitsNow,
+        failedGates ? { now: failureFingerprint(failedGates), seen: s.failureFingerprints, gates: failedGates.failed.join(',') } : undefined);
       const pastRoute = !!routeNode && (s.visits[routeNode] ?? 0) > 0;
       // Rule 19: the global spend cap diverts to the router (which must ask).
       if (spendAfter >= deps.limits.budgetUsd && kindOf(node) === 'agent' && !pastRoute && next.to !== null) {

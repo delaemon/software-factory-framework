@@ -108,7 +108,11 @@ matches any outcome; an outcome with no edge goes to the route node
 `when` matches the previous node's `outcome`. An edge may carry a `reason`
 string; taking it hands that reason to the next node (the router's `reason_in`),
 e.g. `implement` `fail` -> `route` with `implementer_blocked`. Exceeding `maxAttempts` routes to
-`route` with reason `attempts_exhausted`.
+`route` with reason `attempts_exhausted`. A fail edge with `maxAttempts` whose
+gate-failure fingerprint (tier, failed gates, their evidence) was already seen in
+this run routes with reason `same_failure_fingerprint:<gates>` instead of
+retrying; the human ask carries that gate's evidence. Fingerprints are rebuilt
+from `node_end` events on replay.
 
 ## Decision log (the learning data for ask-vs-automate)
 
