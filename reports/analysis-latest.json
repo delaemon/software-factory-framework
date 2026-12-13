@@ -1,11 +1,11 @@
 {
   "schema": "sff.analysis/1",
-  "date": "2026-12-12",
-  "generated_at_ms": 1797108533092,
+  "date": "2026-12-13",
+  "generated_at_ms": 1797191953130,
   "inputs": {
-    "spans": 149247,
+    "spans": 154704,
     "events": 0,
-    "decisions": 47,
+    "decisions": 50,
     "flat_dir": "/home/runner/work/software-factory-framework/software-factory-framework/telemetry/flat",
     "decisions_file": "/home/runner/work/software-factory-framework/software-factory-framework/decisions/decisions.jsonl"
   },
@@ -20,7 +20,7 @@
     "implementer.resume_share": null,
     "success_rate.overall": null,
     "attempts_to_green.mean": null,
-    "gate_fail_rate.overall": 0.00203,
+    "gate_fail_rate.overall": 0.001959,
     "route.ask_share": null,
     "route.ask_share.hard": null,
     "route.ask_share.threshold": null,
@@ -30,7 +30,7 @@
     "auto_error_rate": null
   },
   "baseline": {
-    "date": "2026-12-11",
+    "date": "2026-12-12",
     "headline": {
       "runs.real": 0,
       "runs.fake": 0,
@@ -41,9 +41,13 @@
       "implementer.resume_share": null,
       "success_rate.overall": null,
       "attempts_to_green.mean": null,
-      "gate_fail_rate.overall": 0.002107,
+      "gate_fail_rate.overall": 0.00203,
       "route.ask_share": null,
+      "route.ask_share.hard": null,
+      "route.ask_share.threshold": null,
       "ask_precision": 0.333333,
+      "ask_precision.hard": 0.333333,
+      "ask_precision.threshold": null,
       "auto_error_rate": null
     }
   },
@@ -54,9 +58,9 @@
       "delta": 0
     },
     "ask_precision.hard": {
-      "previous": null,
+      "previous": 0.333333,
       "current": 0.333333,
-      "delta": null
+      "delta": 0
     },
     "ask_precision.threshold": {
       "previous": null,
@@ -84,9 +88,9 @@
       "delta": null
     },
     "gate_fail_rate.overall": {
-      "previous": 0.002107,
-      "current": 0.00203,
-      "delta": -0.000077
+      "previous": 0.00203,
+      "current": 0.001959,
+      "delta": -0.000071
     },
     "implementer.resume_share": {
       "previous": null,
@@ -166,23 +170,23 @@
         {
           "gate": "app-e2e",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 1,
           "did_not_run": 0,
-          "fail_rate": 0.012195
+          "fail_rate": 0.011765
         },
         {
           "gate": "typecheck",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 1,
           "did_not_run": 0,
-          "fail_rate": 0.012195
+          "fail_rate": 0.011765
         },
         {
           "gate": "app-contract",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -190,7 +194,7 @@
         {
           "gate": "app-load",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -198,7 +202,7 @@
         {
           "gate": "app-test",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -206,7 +210,7 @@
         {
           "gate": "app-typecheck",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -214,7 +218,7 @@
         {
           "gate": "boundary",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -222,7 +226,7 @@
         {
           "gate": "ci-parity",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -230,7 +234,7 @@
         {
           "gate": "factory-tests",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -238,7 +242,7 @@
         {
           "gate": "guard-weakening",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -246,7 +250,7 @@
         {
           "gate": "mutation",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -254,7 +258,7 @@
         {
           "gate": "secrets",
           "tier": "full",
-          "runs": 82,
+          "runs": 85,
           "failed": 0,
           "did_not_run": 0,
           "fail_rate": 0
@@ -333,7 +337,7 @@
         },
         {
           "metric": "gate_fail_rate.overall",
-          "value": 0.00203
+          "value": 0.001959
         },
         {
           "metric": "route.ask_share",
@@ -384,21 +388,10 @@
       "rows": [
         {
           "kind": "hard",
-          "rule": "attempts_exhausted:implement",
-          "decisions": 13,
-          "asks": 13,
-          "ask_share": 0.276596,
-          "resolved": 1,
-          "needed": 1,
-          "unneeded": 0,
-          "ask_precision": 1
-        },
-        {
-          "kind": "hard",
           "rule": "high_risk_requires_human",
-          "decisions": 12,
-          "asks": 12,
-          "ask_share": 0.255319,
+          "decisions": 15,
+          "asks": 15,
+          "ask_share": 0.3,
           "resolved": 2,
           "needed": 0,
           "unneeded": 2,
@@ -406,10 +399,21 @@
         },
         {
           "kind": "hard",
+          "rule": "attempts_exhausted:implement",
+          "decisions": 13,
+          "asks": 13,
+          "ask_share": 0.26,
+          "resolved": 1,
+          "needed": 1,
+          "unneeded": 0,
+          "ask_precision": 1
+        },
+        {
+          "kind": "hard",
           "rule": "weakens_guard",
           "decisions": 8,
           "asks": 8,
-          "ask_share": 0.170213,
+          "ask_share": 0.16,
           "resolved": 2,
           "needed": 1,
           "unneeded": 1,
@@ -420,7 +424,7 @@
           "rule": "reviewer:request_changes",
           "decisions": 3,
           "asks": 3,
-          "ask_share": 0.06383,
+          "ask_share": 0.06,
           "resolved": 0,
           "needed": 0,
           "unneeded": 0,
@@ -431,7 +435,7 @@
           "rule": "qa:not_verified",
           "decisions": 2,
           "asks": 2,
-          "ask_share": 0.042553,
+          "ask_share": 0.04,
           "resolved": 1,
           "needed": 0,
           "unneeded": 1,
@@ -442,7 +446,7 @@
           "rule": "unhandled_outcome:implement:fail",
           "decisions": 2,
           "asks": 2,
-          "ask_share": 0.042553,
+          "ask_share": 0.04,
           "resolved": 0,
           "needed": 0,
           "unneeded": 0,
@@ -453,7 +457,7 @@
           "rule": "unhandled_outcome:review:error",
           "decisions": 1,
           "asks": 1,
-          "ask_share": 0.021277,
+          "ask_share": 0.02,
           "resolved": 0,
           "needed": 0,
           "unneeded": 0,
@@ -488,7 +492,7 @@
       "rows": [
         {
           "choice": "ask",
-          "decisions": 41,
+          "decisions": 44,
           "resolved": 6,
           "needed": 2,
           "unneeded": 4,
@@ -520,81 +524,81 @@
         {
           "service": "orders-api",
           "name": "POST /orders",
-          "spans": 16400,
-          "p50_ms": 14.471536,
-          "p95_ms": 33.94316,
+          "spans": 17000,
+          "p50_ms": 14.395452,
+          "p95_ms": 33.6915,
           "error_rate": 0
         },
         {
           "service": "orders-api",
           "name": "publish order.created",
-          "spans": 16400,
-          "p50_ms": 14.154481,
-          "p95_ms": 33.270927,
+          "spans": 17000,
+          "p50_ms": 14.075388,
+          "p95_ms": 33.065845,
           "error_rate": 0
         },
         {
           "service": "orders-worker",
           "name": "process order.created",
-          "spans": 16400,
-          "p50_ms": 1.654702,
-          "p95_ms": 9.744901,
+          "spans": 17000,
+          "p50_ms": 1.645831,
+          "p95_ms": 9.642988,
           "error_rate": 0
         },
         {
           "service": "orders-worker",
           "name": "POST /internal/orders/:id/transitions",
-          "spans": 16400,
-          "p50_ms": 0.88274,
-          "p95_ms": 7.683233,
+          "spans": 17000,
+          "p50_ms": 0.876954,
+          "p95_ms": 7.600606,
           "error_rate": 0
         },
         {
           "service": "orders-worker",
           "name": "ack",
-          "spans": 16400,
-          "p50_ms": 0.691997,
-          "p95_ms": 1.953566,
+          "spans": 17000,
+          "p50_ms": 0.687596,
+          "p95_ms": 1.934011,
           "error_rate": 0
         },
         {
           "service": "orders-queue",
           "name": "GET /topics/:topic/stats",
-          "spans": 662,
-          "p50_ms": 0.18502,
-          "p95_ms": 0.563145,
+          "spans": 683,
+          "p50_ms": 0.184684,
+          "p95_ms": 0.534641,
           "error_rate": 0
         },
         {
           "service": "orders-api",
           "name": "POST /internal/orders/:id/transitions",
-          "spans": 16400,
-          "p50_ms": 0.183665,
-          "p95_ms": 0.34457,
+          "spans": 17000,
+          "p50_ms": 0.182661,
+          "p95_ms": 0.341823,
           "error_rate": 0
         },
         {
           "service": "orders-queue",
           "name": "POST /topics/:topic/messages",
-          "spans": 16400,
-          "p50_ms": 0.176262,
-          "p95_ms": 0.3433,
+          "spans": 17000,
+          "p50_ms": 0.174854,
+          "p95_ms": 0.341069,
           "error_rate": 0
         },
         {
           "service": "orders-queue",
           "name": "POST /leases/:leaseId/ack",
-          "spans": 16400,
-          "p50_ms": 0.136189,
-          "p95_ms": 0.334563,
+          "spans": 17000,
+          "p50_ms": 0.135243,
+          "p95_ms": 0.336372,
           "error_rate": 0
         },
         {
           "service": "orders-api",
           "name": "GET /orders/:id",
-          "spans": 16400,
-          "p50_ms": 0.125505,
-          "p95_ms": 0.19771,
+          "spans": 17000,
+          "p50_ms": 0.124352,
+          "p95_ms": 0.197319,
           "error_rate": 0
         }
       ]
