@@ -4,7 +4,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, read
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { analyze } from "../../src/analyst/cli.ts";
-import type { Report, Row } from "../../src/analyst/analyze.ts";
+import { noNewData, type Report, type Row } from "../../src/analyst/analyze.ts";
 import { workspace, tracesRequest, writeRaw } from "../telemetry/helpers.ts";
 import { writeDataset, r2 } from "./dataset.ts";
 
@@ -242,6 +242,51 @@ test("deltas are against the previous day's report, and survive a same-day re-ru
     "analysis-2026-12-01.md",
     "analysis-latest.json",
   ]);
+});
+
+test("improve is skipped only when no new real runs and no new resolutions", async () => {
+  const run = { trace: "D", id: "D-run", name: "factory.run", startMs: 0, durMs: 10, attrs: { "factory.run_id": "r9", "factory.outcome": "fail" } };
+
+  // (d) first report: no baseline -> not skippable
+  const first = await analyze({ cfg: workspace().cfg, clock: DAY1, out: quiet });
+  assert.equal(first.code, 3);
+  const ws0 = workspace();
+  writeDataset(ws0.cfg.rawDir, ws0.cfg.decisionsFile);
+  const r0 = await analyze({ cfg: ws0.cfg, clock: DAY1, out: quiet });
+  assert.equal(noNewData(r0.report!), false);
+
+  // (a) identical data on day 2
+  const ws = workspace();
+  writeDataset(ws.cfg.rawDir, ws.cfg.decisionsFile);
+  await analyze({ cfg: ws.cfg, clock: DAY1, out: quiet });
+  const same = await analyze({ cfg: ws.cfg, clock: DAY2, out: quiet });
+  assert.equal(same.report!.deltas["decisions.resolved"].delta, 0);
+  assert.equal(noNewData(same.report!), true);
+
+  // (b) one extra real run
+  const wsb = workspace();
+  writeDataset(wsb.cfg.rawDir, wsb.cfg.decisionsFile);
+  await analyze({ cfg: wsb.cfg, clock: DAY1, out: quiet });
+  writeDataset(wsb.cfg.rawDir, wsb.cfg.decisionsFile, [run]);
+  assert.equal(noNewData((await analyze({ cfg: wsb.cfg, clock: DAY2, out: quiet })).report!), false);
+
+  // (c) one new resolution
+  const wsc = workspace();
+  writeDataset(wsc.cfg.rawDir, wsc.cfg.decisionsFile);
+  await analyze({ cfg: wsc.cfg, clock: DAY1, out: quiet });
+  appendFileSync(wsc.cfg.decisionsFile, JSON.stringify({
+    id: "d9", ts: "2026-12-01T00:00:09Z", run_id: "r10", task_id: "task-r10", choice: "ask",
+    reason: "uncertain:0.3<0.55 (x)", confidence: 0.3,
+    features: { risk: "low", paths: ["x"], gate_failures: 0, attempts: 1, cost_usd: 0, touches_factory: false, weakens_guard: false },
+    resolution: { by: "human", verdict: "needed", note: "" },
+  }) + "\n");
+  const c = await analyze({ cfg: wsc.cfg, clock: DAY2, out: quiet });
+  assert.equal(c.report!.deltas["decisions.resolved"].delta, 1);
+  assert.equal(c.report!.deltas["runs.real"].delta, 0);
+  assert.equal(noNewData(c.report!), false);
+
+  // null delta is unknown, not unchanged
+  assert.equal(noNewData({ baseline: { date: "x", headline: {} }, deltas: {} }), false);
 });
 
 test("telemetry but no decision log: ask precision is null, not 0", async () => {

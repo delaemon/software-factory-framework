@@ -11,7 +11,8 @@
 // --dry-run: GitHub writes and pushes are printed, not performed; the local
 // worktree, event log and decision log are still written.
 // Exit: 0 pass or asked a human · 1 fail/error/budget · 2 usage · 3 did not run
-// (no credential without --allow-fake, no GitHub token for --issue, eval real tier absent).
+// (no credential without --allow-fake, no GitHub token for --issue, eval real tier absent,
+// improve with no new real runs or decision resolutions since the analysis baseline).
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -36,6 +37,7 @@ import { NEEDS_HUMAN } from '../router/ask.ts';
 import { hasGhToken, getIssueTask, getPrTask, pickNextIssue, addLabel, comment, slug, branchFor, IN_PROGRESS, type Gh } from './github.ts';
 import { makeGit, resolveBase, addWorktree, addPrWorktree, prepareWorkspace, mergeBase, diffAgainst, changedPaths, runGates, readInput } from './workspace.ts';
 import { makeActions } from './actions.ts';
+import { noNewData, type Report } from '../analyst/analyze.ts';
 import { evaluateRole } from '../evals/evaluate.ts';
 import type { Engine } from '../engines/types.ts';
 
@@ -100,6 +102,17 @@ if (resumeEvents) {
   task = { id: `${flowName}-${runId}`, title: `${flowName} run`, body: '' };
 } else {
   fail('need --pick-next, --issue <n>, --task "<text>", or --pr <n>', 2);
+}
+
+// ---- improve: no new real runs or resolutions since the baseline => no agent, did not run ----
+if (flowName === 'improve' && !resumeEvents && s.inputs.analysisReport) {
+  const raw = await readInput(git, s.root, s.inputs.analysisReport, s.dataBranch).catch(() => null);
+  let report: Report | null = null;
+  try { report = raw ? (JSON.parse(raw) as Report) : null; } catch { report = null; }
+  if (report && report.schema === 'sff.analysis/1' && report.deltas && report.date === isoNow().slice(0, 10) && noNewData(report)) {
+    print(`note did not run: no new data (runs.real and decisions.resolved unchanged since ${report.baseline!.date})`);
+    process.exit(3);
+  }
 }
 
 // ---- engine: no silent fallback ----

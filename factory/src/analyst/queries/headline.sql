@@ -5,6 +5,9 @@
 SELECT 'runs.real' AS metric,
        (SELECT count(DISTINCT trace_id) FROM spans WHERE name = 'factory.run'
           AND trace_id NOT IN (SELECT trace_id FROM fake_traces))::DOUBLE AS value
+UNION ALL SELECT 'decisions.resolved',
+       (SELECT count(*) FROM decisions
+          WHERE json_extract_string(resolution, '$.verdict') IN ('needed', 'unneeded', 'wrong_auto'))::DOUBLE
 UNION ALL SELECT 'runs.fake',
        (SELECT count(DISTINCT trace_id) FROM spans WHERE name = 'factory.run'
           AND trace_id IN (SELECT trace_id FROM fake_traces))::DOUBLE
