@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseFlow, pickNext } from '../../src/graph/flow.ts';
+import { missingOutcomes, parseFlow, pickNext } from '../../src/graph/flow.ts';
 import { parseRole } from '../../src/graph/roles.ts';
 import { REPO, loadRepoFlow } from './helpers.ts';
 
@@ -10,8 +10,31 @@ const change = loadRepoFlow('change');
 
 test('a default edge matches pass only; error never falls through to the next step', () => {
   assert.deepEqual(pickNext(change, 'plan', 'pass', {}), { to: 'implement' });
-  assert.deepEqual(pickNext(change, 'plan', 'error', {}), { to: 'route', reason: 'unhandled_outcome:plan:error' });
-  assert.deepEqual(pickNext(change, 'plan', 'fail', {}), { to: 'route', reason: 'unhandled_outcome:plan:fail' });
+  assert.deepEqual(pickNext(change, 'plan', 'error', {}), { to: 'route', reason: 'planner_error' });
+  assert.deepEqual(pickNext(change, 'plan', 'fail', {}), { to: 'route', reason: 'planner_failed' });
+});
+
+test('every agent node in a flow with a route node has pass, fail and error edges', () => {
+  for (const f of readdirSync(join(REPO, 'factory', 'flows')).filter((x) => x.endsWith('.json'))) {
+    const flow = parseFlow(readFileSync(join(REPO, 'factory', 'flows', f), 'utf8'), f);
+    assert.deepEqual(missingOutcomes(flow), [], `${f}: agent nodes lacking an outcome edge`);
+  }
+  const f = parseFlow(JSON.stringify({ name: 'x', start: 'a', nodes: { a: { role: 'triage' }, r: { kind: 'route' } }, edges: [{ from: 'a', to: 'r', when: 'fail' }] }));
+  assert.deepEqual(missingOutcomes(f), [{ node: 'a', outcome: 'pass' }, { node: 'a', outcome: 'error' }]);
+});
+
+test('review and qa retry an error once, then route with a named reason', () => {
+  assert.deepEqual(pickNext(change, 'review', 'error', { review: 1 }), { to: 'review' });
+  assert.deepEqual(pickNext(change, 'review', 'error', { review: 2 }), { to: 'route', reason: 'review_error' });
+  assert.deepEqual(pickNext(change, 'qa', 'error', { qa: 1 }), { to: 'qa' });
+  assert.deepEqual(pickNext(change, 'qa', 'error', { qa: 2 }), { to: 'route', reason: 'qa_error' });
+  assert.deepEqual(pickNext(change, 'gates_quick', 'error', {}), { to: 'route', reason: 'gates_did_not_run' });
+});
+
+test('parseFlow rejects a bad exhaustedReason', () => {
+  const mk = (e: object) => JSON.stringify({ name: 'x', start: 'a', nodes: { a: { role: 'r' }, r: { kind: 'route' } }, edges: [e] });
+  assert.throws(() => parseFlow(mk({ from: 'a', to: 'r', exhaustedReason: 'x' })));
+  assert.throws(() => parseFlow(mk({ from: 'a', to: 'a', when: 'fail', maxAttempts: 2, exhaustedReason: '' })));
 });
 
 test('a `when` edge beats the default, and `*` matches anything', () => {

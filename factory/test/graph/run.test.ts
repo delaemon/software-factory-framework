@@ -92,7 +92,7 @@ test('garbage from the reviewer is an error that routes, never a pass', async ()
   assert.equal(end.outcome, 'error');
   assert.match(end.reason, /no JSON/);
   assert.ok(!nodesRun(h.events).includes('gates_full'));
-  assert.equal(h.features[0].reason_in, 'unhandled_outcome:review:error');
+  assert.equal(h.features[0].reason_in, 'review_error');
   assert.equal(h.features[0].reviewer_verdict, 'none');
   assert.equal(s.outcome, 'ask');
 });

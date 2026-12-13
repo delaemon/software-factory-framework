@@ -28,6 +28,8 @@ export function parseFlow(text: string, source = 'flow'): Flow {
     if (e.when !== undefined && e.when !== '*' && !OUTCOMES.includes(e.when)) err(`edge ${e.from}->${e.to}: bad when ${e.when}`);
     if (e.reason !== undefined && !(typeof e.reason === 'string' && e.reason.length > 0)) err(`edge ${e.from}->${e.to}: bad reason`);
     if (e.maxAttempts !== undefined && !(Number.isInteger(e.maxAttempts) && e.maxAttempts > 0)) err(`edge ${e.from}->${e.to}: bad maxAttempts`);
+    if (e.exhaustedReason !== undefined && !(typeof e.exhaustedReason === 'string' && e.exhaustedReason.length > 0)) err(`edge ${e.from}->${e.to}: bad exhaustedReason`);
+    if (e.exhaustedReason !== undefined && e.maxAttempts === undefined) err(`edge ${e.from}->${e.to}: exhaustedReason needs maxAttempts`);
     if (e.maxAttempts !== undefined && !routes.length) err(`edge ${e.from}->${e.to}: maxAttempts needs a route node`);
   }
   return f;
@@ -59,7 +61,24 @@ export function pickNext(flow: Flow, from: string, outcome: Outcome, visits: Rec
     routeNode && routeNode !== from && !(visits[routeNode] > 0) ? { to: routeNode, reason } : { to: null, reason };
   if (!edge) return toRoute(`unhandled_outcome:${from}:${outcome}`);
   if (edge.maxAttempts !== undefined && (visits[edge.to] ?? 0) >= edge.maxAttempts) {
-    return toRoute(`attempts_exhausted:${edge.to}`);
+    return toRoute(edge.exhaustedReason ?? `attempts_exhausted:${edge.to}`);
   }
   return edge.reason !== undefined ? { to: edge.to, reason: edge.reason } : { to: edge.to };
+}
+
+/**
+ * Agent nodes of a flow (that has a route node) with an outcome no edge
+ * covers. `*` covers pass, fail and error; an edge without `when` covers pass.
+ */
+export function missingOutcomes(flow: Flow): { node: string; outcome: Outcome }[] {
+  if (!routeNodeOf(flow)) return [];
+  const missing: { node: string; outcome: Outcome }[] = [];
+  for (const [id, n] of Object.entries(flow.nodes)) {
+    if (kindOf(n) !== 'agent') continue;
+    const out = flow.edges.filter((e) => e.from === id);
+    for (const o of ['pass', 'fail', 'error'] as Outcome[]) {
+      if (!out.some((e) => e.when === o || e.when === '*' || (o === 'pass' && e.when === undefined))) missing.push({ node: id, outcome: o });
+    }
+  }
+  return missing;
 }
