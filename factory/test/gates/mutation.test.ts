@@ -69,6 +69,22 @@ test("a mutant can name its own suite: the app suite misses it, its own suite ki
   assert.equal(r.exit, 0, r.evidence.join("\n"));
 });
 
+test("a nested directory named telemetry is copied; only the root data directory is skipped", async () => {
+  const root = app();
+  write(root, "telemetry/data.txt", "x");
+  write(root, "src/telemetry/helper.mjs", "export const v = 1;\n");
+  write(root, "other.mjs", [
+    'import fs from "node:fs";',
+    'import { v } from "./src/telemetry/helper.mjs";',
+    'const fail = v === 1 && !fs.existsSync("telemetry") ? 0 : 1;',
+    "console.log(`# fail ${fail}`);",
+    "process.exit(fail);",
+  ].join("\n"));
+  const m: Mutant = { name: "unused-nested", file: "lib/add.mjs", find: "=> 1", replace: "=> 2", test: "node other.mjs" };
+  const r = await mutation.run(ctx(root, cfg([m])));
+  assert.notEqual(r.exit, 2, r.summary + r.evidence.join("\n"));
+});
+
 test("a mutant's own suite failing before any mutation is could-not-look (2), never a kill", async () => {
   const r = await mutation.run(ctx(app(), cfg([KILL, { name: "own-red", file: "lib/add.mjs", find: "=> 1", replace: "=> 2", test: "echo '# fail 1'; exit 1" }])));
   assert.equal(r.exit, 2);

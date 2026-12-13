@@ -1,7 +1,7 @@
 // End to end: the real CLI, the fake engine, a throwaway git repository.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -174,4 +174,40 @@ test('review flow posts an sff-verdict comment and labels the PR (dry-run)', () 
   assert.equal(out.task, 'pr-12');
   // No paths (no PR worktree offline) but gates, qa and reviewer all green: the router decides.
   assert.ok(['auto', 'ask'].includes(out.decision.choice));
+});
+
+function improveRepo(deltas: Record<string, { previous: number | null; current: number | null; delta: number | null }>, date = new Date().toISOString().slice(0, 10)): string {
+  const dir = repo(fixture());
+  const cfgPath = join(dir, 'factory.config.json');
+  const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+  cfg.factory.inputs = { analysisReport: 'reports/analysis-latest.json' };
+  writeFileSync(cfgPath, JSON.stringify(cfg));
+  mkdirSync(join(dir, 'reports'));
+  writeFileSync(join(dir, 'reports', 'analysis-latest.json'), JSON.stringify({
+    schema: 'sff.analysis/1', date, baseline: { date: '2000-01-01', headline: {} }, deltas, headline: {},
+  }));
+  return dir;
+}
+const zero = { previous: 3, current: 3, delta: 0 };
+
+test('improve with no new runs or resolutions since the baseline: exit 3, note, no agent', () => {
+  const dir = improveRepo({ 'runs.real': zero, 'decisions.resolved': zero });
+  const r = cli(dir, ['--flow', 'improve', '--allow-fake', '--dry-run']);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stdout, /note did not run: no new data/);
+  assert.equal(existsSync(join(dir, '.factory', 'runs')) && readdirSync(join(dir, '.factory', 'runs')).length > 0, false, 'no run was started');
+});
+
+test('improve proceeds when a delta is nonzero, null, or the report is stale', () => {
+  const some = { previous: 3, current: 4, delta: 1 };
+  const unknown = { previous: null, current: 4, delta: null };
+  for (const dir of [
+    improveRepo({ 'runs.real': zero, 'decisions.resolved': some }),
+    improveRepo({ 'runs.real': some, 'decisions.resolved': zero }),
+    improveRepo({ 'runs.real': zero, 'decisions.resolved': unknown }),
+    improveRepo({ 'runs.real': zero, 'decisions.resolved': zero }, '2000-01-02'),
+  ]) {
+    const r = cli(dir, ['--flow', 'improve', '--dry-run']);
+    assert.doesNotMatch(r.stdout, /no new data/, r.stdout + r.stderr);
+  }
 });

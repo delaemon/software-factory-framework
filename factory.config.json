@@ -118,6 +118,22 @@
         "test": "node --test factory/test/gates/merge-decision.test.ts factory/test/gates/merge-cli.test.ts"
       },
       {
+        "name": "improve-skip-ignores-resolutions",
+        "claim": "improve would be skipped as 'no new data' even when new decision resolutions exist",
+        "file": "factory/src/analyst/analyze.ts",
+        "find": "report.deltas[\"decisions.resolved\"]?.delta === 0",
+        "replace": "true",
+        "test": "node --test factory/test/analyst/analyze.test.ts"
+      },
+      {
+        "name": "improve-skip-never-fires",
+        "claim": "improve would spend agent tokens even when the analysis report shows no new data",
+        "file": "factory/src/graph/cli.ts",
+        "find": "&& noNewData(report))",
+        "replace": "&& false)",
+        "test": "node --test factory/test/graph/e2e.test.ts"
+      },
+      {
         "name": "go-later-needed-ignored",
         "claim": "a /factory needed posted after a go would not cancel it",
         "file": "factory/src/gates/merge-decision.ts",

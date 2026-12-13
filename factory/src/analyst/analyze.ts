@@ -182,6 +182,16 @@ export function chooseBaseline(previous: Report | null, today: string): Report["
   return previous.baseline ?? null;
 }
 
+/**
+ * True only when a baseline exists and both real runs and resolved decisions
+ * are exactly unchanged since it. A missing baseline or a null/missing delta
+ * is "unknown", never "unchanged".
+ */
+export function noNewData(report: Pick<Report, "baseline" | "deltas">): boolean {
+  if (!report.baseline) return false;
+  return report.deltas["runs.real"]?.delta === 0 && report.deltas["decisions.resolved"]?.delta === 0;
+}
+
 // ------------------------------------------------------------ markdown
 
 function fmt(v: Cell): string {

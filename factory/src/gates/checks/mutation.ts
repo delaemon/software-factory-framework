@@ -17,7 +17,10 @@ import { sh, stripAnsi, tail, describeExit } from "../exec.ts";
 import { appUnavailable } from "./app.ts";
 import type { Gate, GateContext, GateResult, Mutant } from "../types.ts";
 
-const SKIP = new Set([".git", "node_modules", ".factory", "telemetry"]);
+const SKIP = new Set([".git", "node_modules", ".factory"]);
+// The telemetry *data* directory sits at the repo root; nested source and test
+// directories named "telemetry" (factory/src/telemetry, factory/test/telemetry) must be copied.
+const SKIP_AT_ROOT = new Set(["telemetry"]);
 
 /**
  * Copy `src` into `dst`, skipping node_modules and recreating it as a tree of
@@ -27,15 +30,15 @@ const SKIP = new Set([".git", "node_modules", ".factory", "telemetry"]);
  * name would survive every time. So: real dependency entries link to the
  * original, relative symlinks are recreated as-is and resolve inside the copy.
  */
-export function copyTree(src: string, dst: string): void {
+export function copyTree(src: string, dst: string, atRoot = true): void {
   fs.mkdirSync(dst, { recursive: true });
   for (const e of fs.readdirSync(src, { withFileTypes: true })) {
     const s = path.join(src, e.name);
     const d = path.join(dst, e.name);
     if (e.name === "node_modules" && e.isDirectory()) { linkModules(s, d); continue; }
-    if (SKIP.has(e.name)) continue;
+    if (SKIP.has(e.name) || (atRoot && SKIP_AT_ROOT.has(e.name))) continue;
     if (e.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(s), d);
-    else if (e.isDirectory()) copyTree(s, d);
+    else if (e.isDirectory()) copyTree(s, d, false);
     else if (e.isFile()) fs.copyFileSync(s, d);
   }
 }
