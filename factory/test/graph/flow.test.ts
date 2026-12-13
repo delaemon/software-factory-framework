@@ -23,6 +23,11 @@ test('a `when` edge beats the default, and `*` matches anything', () => {
 test('maxAttempts routes once the target already ran that many times', () => {
   assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 2 }), { to: 'implement' });
   assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 3 }), { to: 'route', reason: 'attempts_exhausted:implement' });
+  // A repeated fingerprint stops the retry; a new one does not.
+  const fp = (now: string, seen: string[]) => ({ now, seen, gates: 'tests' });
+  assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 1 }, fp('a', ['a'])), { to: 'route', reason: 'same_failure_fingerprint:tests' });
+  assert.deepEqual(pickNext(change, 'gates_quick', 'fail', { implement: 1 }, fp('b', ['a'])), { to: 'implement' });
+  assert.deepEqual(pickNext(change, 'gates_quick', 'pass', { implement: 1 }, fp('a', ['a'])), { to: 'qa' });
 });
 
 test('no second trip to the router: unhandled after route ends the run', () => {

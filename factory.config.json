@@ -23,6 +23,14 @@
     "testReportsFailures": "^(?:# |ℹ )fail [1-9]",
     "mutants": [
       {
+        "name": "fingerprint-comparison-dropped",
+        "claim": "a gate failure that repeats exactly would get another implementer attempt instead of a human ask",
+        "file": "factory/src/graph/flow.ts",
+        "find": "fp?.now && fp.seen.includes(fp.now)",
+        "replace": "fp?.now && false",
+        "test": "node --test factory/test/graph/flow.test.ts factory/test/graph/run.test.ts"
+      },
+      {
         "name": "model-ignores-risk",
         "claim": "a planner model chosen per triage risk would silently always use the default model",
         "file": "factory/src/graph/models.ts",

@@ -30,7 +30,7 @@ test('happy path runs every node in order and auto-routes', async () => {
 });
 
 test('failing quick gates loop back to implement, then continue once green', async () => {
-  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []) });
+  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : [], { evidence: { typecheck: `typecheck broke #${n}` } }) });
   const s = await runFlow(h.deps, { runId: 'r2', task });
   assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
   assert.equal(s.outcome, 'pass');
@@ -42,7 +42,7 @@ test('failing quick gates loop back to implement, then continue once green', asy
 });
 
 test('implement retries resume the previous attempt session; first attempt and other roles start cold', async () => {
-  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : []) });
+  const h = harness({ gates: (tier, n) => gate(tier, tier === 'quick' && n <= 2 ? ['typecheck'] : [], { evidence: { typecheck: `typecheck broke #${n}` } }) });
   await runFlow(h.deps, { runId: 'r2s', task });
   const impl = h.engine.calls.filter((c) => c.role === 'implementer');
   assert.equal(impl.length, 3);
@@ -58,12 +58,28 @@ test('implement retries resume the previous attempt session; first attempt and o
 });
 
 test('attempt cap: gates that never pass route with attempts_exhausted after 3 implements', async () => {
-  const h = harness({ gates: (tier) => gate(tier, ['tests']) });
+  const h = harness({ gates: (tier, n) => gate(tier, ['tests'], { evidence: { tests: `tests broke #${n}` } }) });
   const s = await runFlow(h.deps, { runId: 'r3', task });
   assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 3);
   assert.ok(!nodesRun(h.events).includes('qa'), 'never reaches qa');
   assert.equal(h.features[0].reason_in, 'attempts_exhausted:implement');
   assert.equal(s.outcome, 'ask');
+});
+
+test('the same gate failure twice routes after the second attempt, not the third', async () => {
+  const h = harness({ gates: (tier) => gate(tier, ['tests']) });
+  const s = await runFlow(h.deps, { runId: 'r3b', task });
+  assert.equal(nodesRun(h.events).filter((n) => n === 'implement').length, 2);
+  assert.equal(h.features[0].reason_in, 'same_failure_fingerprint:tests');
+  assert.equal(s.outcome, 'ask');
+});
+
+test('replay rebuilds the failure fingerprints from the event log', async () => {
+  const h = harness({ gates: (tier) => gate(tier, ['tests']) });
+  await runFlow(h.deps, { runId: 'r3c', task });
+  const st = replay(h.events.filter((e) => e.type !== 'run_end'), loadRepoFlow('change'));
+  assert.equal(st.failureFingerprints.length, 2);
+  assert.equal(st.failureFingerprints[0], st.failureFingerprints[1]);
 });
 
 test('global spend cap diverts to route and the run outcome is budget', async () => {
@@ -135,12 +151,12 @@ test('resume continues from the event log and re-runs only the node that was ope
 });
 
 test('resume keeps attempt counts, so the cap still holds across a crash', async () => {
-  const always = (tier: any) => gate(tier, ['tests']);
-  const full = harness({ gates: always });
+  const always = (tag: string) => (tier: any, n: number) => gate(tier, ['tests'], { evidence: { tests: `tests broke ${tag}#${n}` } });
+  const full = harness({ gates: always('a') });
   await runFlow(full.deps, { runId: 'r9', task });
   const second = full.events.findIndex((e, i) => e.type === 'node_start' && e.node === 'implement' && full.events.slice(0, i).some((x) => x.type === 'node_start' && x.node === 'implement'));
   const partial = full.events.slice(0, second + 1);
-  const h = harness({ gates: always, events: [...partial] });
+  const h = harness({ gates: always('b'), events: [...partial] });
   await runFlow(h.deps, { runId: 'r9', task, resume: partial });
   // One implement completed before the crash; the open one is re-run, plus one more: three completed in total.
   assert.equal(nodesRun(h.events.slice(partial.length)).filter((n) => n === 'implement').length, 2);

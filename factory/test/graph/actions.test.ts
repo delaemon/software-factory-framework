@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeActions } from '../../src/graph/actions.ts';
+import { makeActions, repeatedFailureLines } from '../../src/graph/actions.ts';
 
 type Call = string[];
 function setup(opts: { choice?: string; deleteResult?: { code: number; stderr: string } } = {}) {
@@ -50,6 +50,16 @@ test('publish: an ask puts needs-human back after the removal', async () => {
   const del = calls.findIndex((c) => c.includes('DELETE') && c[3].endsWith('/labels/needs-human'));
   const add = calls.findIndex((c) => c.includes('POST') && c[3].endsWith('/issues/7/labels') && c.includes('labels[]=needs-human'));
   assert.ok(del >= 0 && add > del, `delete ${del} before add ${add}`);
+});
+
+test('a same_failure_fingerprint ask lists each failed gate with its evidence', () => {
+  const g = { tier: 'quick', exit: 1, failed: ['tests', 'typecheck'], didNotRun: [], evidence: { tests: 'x'.repeat(600), typecheck: 'TS2322 in a.ts' }, weakensGuard: false } as any;
+  const lines = repeatedFailureLines('hard:same_failure_fingerprint:tests,typecheck', g);
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0], `Repeated gate failure: tests: ${'x'.repeat(500)}`);
+  assert.match(lines[1], /typecheck: TS2322 in a\.ts/);
+  assert.deepEqual(repeatedFailureLines('hard:attempts_exhausted:implement', g), []);
+  assert.deepEqual(repeatedFailureLines('same_failure_fingerprint:tests', undefined), []);
 });
 
 test('publish: label already gone (404) is not an error; other failures are', async () => {

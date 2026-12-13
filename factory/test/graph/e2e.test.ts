@@ -111,7 +111,8 @@ test('failing gates are fed back and end in a hard ask, never an auto', () => {
   const r = cli(dir, ['--task', 'Add a note', '--allow-fake', '--dry-run']);
   const out = lastJson(r.stdout);
   assert.equal(out.outcome, 'ask');
-  assert.match(out.decision.reason, /hard:attempts_exhausted/);
+  // The fixture gate fails identically every time, so the second identical failure asks.
+  assert.match(out.decision.reason, /hard:same_failure_fingerprint:typecheck/);
 });
 
 test('a missing gates runner is "did not run", which can never auto-merge', () => {
