@@ -1,7 +1,7 @@
 {
   "schema": "sff.analysis/1",
-  "date": "2026-12-13",
-  "generated_at_ms": 1797191953130,
+  "date": "2026-12-14",
+  "generated_at_ms": 1797288438925,
   "inputs": {
     "spans": 154704,
     "events": 0,
@@ -30,7 +30,7 @@
     "auto_error_rate": null
   },
   "baseline": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "headline": {
       "runs.real": 0,
       "runs.fake": 0,
@@ -41,7 +41,7 @@
       "implementer.resume_share": null,
       "success_rate.overall": null,
       "attempts_to_green.mean": null,
-      "gate_fail_rate.overall": 0.00203,
+      "gate_fail_rate.overall": 0.001959,
       "route.ask_share": null,
       "route.ask_share.hard": null,
       "route.ask_share.threshold": null,
@@ -88,9 +88,9 @@
       "delta": null
     },
     "gate_fail_rate.overall": {
-      "previous": 0.00203,
+      "previous": 0.001959,
       "current": 0.001959,
-      "delta": -0.000071
+      "delta": 0
     },
     "implementer.resume_share": {
       "previous": null,
