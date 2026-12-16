@@ -1,7 +1,7 @@
 {
   "schema": "sff.analysis/1",
-  "date": "2026-12-14",
-  "generated_at_ms": 1797288438925,
+  "date": "2026-12-16",
+  "generated_at_ms": 1797383815539,
   "inputs": {
     "spans": 154704,
     "events": 0,
@@ -30,7 +30,7 @@
     "auto_error_rate": null
   },
   "baseline": {
-    "date": "2026-12-13",
+    "date": "2026-12-14",
     "headline": {
       "runs.real": 0,
       "runs.fake": 0,
